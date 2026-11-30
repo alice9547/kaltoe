@@ -51,7 +51,10 @@ final class WidgetController {
     /// 화면 잠금·잠자기 알림 구독. 잠겨 있거나 화면이 꺼진 동안은 애니메이션 시계를 멈춘다 (시간 계산은 WorkdayStore 가 따로 한다).
     private var pauseObservers: [(NotificationCenter, NSObjectProtocol)] = []
     private var screenLocked = false
+    /// 디스플레이가 꺼짐 (시스템 잠자기 포함 — 깨어나도 화면이 켜질 때까지는 멈춘다).
     private var screenAsleep = false
+    /// 빠른 사용자 전환으로 다른 사용자 세션이 앞에 있음.
+    private var sessionInactive = false
     private var hosting: WidgetHostingView<WidgetRootView>!
 
     /// 위젯 오른쪽 클릭 때 띄울 메뉴. 메뉴바 메뉴와 같은 NSMenu 를 만들어 준다.
@@ -95,6 +98,7 @@ final class WidgetController {
             return event
         }
         observeSessionPause()
+        screenLocked = SystemInfo.isScreenLocked()     // 잠긴 채 시작한 경우
         // 드래그 중·후의 위치를 저장한다.
         moveObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: panel, queue: .main
@@ -165,10 +169,12 @@ final class WidgetController {
         let events: [(NotificationCenter, Notification.Name, (WidgetController) -> Void)] = [
             (distributed, Notification.Name("com.apple.screenIsLocked"), { $0.screenLocked = true }),
             (distributed, Notification.Name("com.apple.screenIsUnlocked"), { $0.screenLocked = false }),
+            // 시스템 잠자기도 화면 꺼짐으로 본다. 깨어남(didWake)으로는 풀지 않고 화면이 켜질 때(screensDidWake) 푼다.
             (workspace, NSWorkspace.willSleepNotification, { $0.screenAsleep = true }),
-            (workspace, NSWorkspace.didWakeNotification, { $0.screenAsleep = false }),
             (workspace, NSWorkspace.screensDidSleepNotification, { $0.screenAsleep = true }),
             (workspace, NSWorkspace.screensDidWakeNotification, { $0.screenAsleep = false }),
+            (workspace, NSWorkspace.sessionDidResignActiveNotification, { $0.sessionInactive = true }),
+            (workspace, NSWorkspace.sessionDidBecomeActiveNotification, { $0.sessionInactive = false }),
         ]
         for (center, name, apply) in events {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -180,14 +186,19 @@ final class WidgetController {
         }
     }
 
+    /// 위젯이 보이고 잠금·화면 꺼짐·다른 세션이 아닐 때만 시계를 돌린다.
     private func syncClock() {
-        if panel.isVisible && !screenLocked && !screenAsleep { clock.start() } else { clock.stop() }
+        if panel.isVisible && !screenLocked && !screenAsleep && !sessionInactive { clock.start() } else { clock.stop() }
     }
 
     var isVisible: Bool { panel.isVisible }
 
     func show() {
         panel.orderFrontRegardless()
+        // 알림을 놓쳐 멈춘 채 굳지 않게, 보이기를 누른 시점의 실제 상태로 맞춘다 (사용자가 조작 중이면 화면은 켜져 있고 이 세션이 앞이다).
+        screenLocked = SystemInfo.isScreenLocked()
+        screenAsleep = false
+        sessionInactive = false
         syncClock()
         defaults.set(true, forKey: Key.visible)
     }

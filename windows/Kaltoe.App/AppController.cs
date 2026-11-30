@@ -113,7 +113,7 @@ internal sealed class AppController : ISettingsHost, IDisposable
 
         _animTimer = new DispatcherTimer(DispatcherPriority.Render, _dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
         _animTimer.Tick += (_, _) => _widget?.Animate(_wall.Elapsed.TotalSeconds);
-        if (_widgetVisible) _animTimer.Start();
+        SyncAnimTimer();
 
         _clockTimer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher);
         _clockTimer.Tick += (_, _) => OnClockTick();
@@ -433,8 +433,8 @@ internal sealed class AppController : ISettingsHost, IDisposable
             switch (e.Reason)
             {
                 case SessionSwitchReason.SessionLock: _engine.NoteLocked(now); _sessionLocked = true; break;
-                case SessionSwitchReason.SessionUnlock: _engine.NoteUnlocked(now); _sessionLocked = false; break;
-                case SessionSwitchReason.SessionLogon: _engine.NoteActivation(now); _sessionLocked = false; break;
+                case SessionSwitchReason.SessionUnlock: _engine.NoteUnlocked(now); _sessionLocked = false; _suspended = false; break;   // 잠금을 풀었으면 깨어 있다 (Resume 을 놓친 경우 대비)
+                case SessionSwitchReason.SessionLogon: _engine.NoteActivation(now); _sessionLocked = false; _suspended = false; break;
                 default: return;
             }
             SyncAnimTimer();

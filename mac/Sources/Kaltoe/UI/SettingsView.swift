@@ -156,6 +156,10 @@ struct SettingsView: View {
             DispatchQueue.main.async(execute: onLayoutChange)   // 사진 항목이 나타나거나 사라지면 창 높이를 다시 맞춘다
         }
         .onChange(of: photoFailed) { _, _ in DispatchQueue.main.async(execute: onLayoutChange) }
+        // 이전에 연 창에서 처리하던 사진이 이 창이 열린 뒤 저장되면, 초안도 따라가게 한다 (다음 편집 때 되돌리지 않게).
+        .onReceive(settingsStore.$settings.map(\.customPhoto).removeDuplicates()) { on in
+            if draft.customPhoto != on { draft.customPhoto = on }
+        }
     }
 
     // MARK: 사진 (docs/spec.md 6-3절)
@@ -195,6 +199,7 @@ struct SettingsView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         photoBusy = true
         let store = photos
+        let settingsStore = settingsStore
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try CustomPhotoProcessor.process(url: url) }
             DispatchQueue.main.async {
@@ -203,8 +208,12 @@ struct SettingsView: View {
                 case .success(let image):
                     do {
                         try store.install(image)
+                        // 처리 중 창을 닫으면 이 뷰의 @State 는 이미 해제돼 있다 — 설정 저장은 뷰와 상관없이 여기서 직접 한다.
+                        var saved = settingsStore.settings
+                        saved.customPhoto = true
+                        settingsStore.update(saved)
                         photoFailed = false
-                        draft.customPhoto = true          // 저장·반영은 onChange(draft) 가 한다
+                        draft.customPhoto = true          // 창이 열려 있으면 화면도 맞춘다 (나머지 초안은 onChange(draft) 가 저장)
                     } catch { photoFailed = true }
                 case .failure: photoFailed = true         // 이전 사진 유지
                 }

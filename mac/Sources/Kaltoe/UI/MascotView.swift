@@ -100,9 +100,9 @@ struct MascotView: View {
 
 extension MascotView {
     /// 프레임별 외곽선 칸 (프레임 그림은 바뀌지 않으므로 한 번만 계산). 메인 스레드(뷰 body)에서만 쓴다.
-    private static var outlineCache: [String: [(x: Int, y: Int)]] = [:]
+    @MainActor private static var outlineCache: [String: [(x: Int, y: Int)]] = [:]
 
-    static func cachedOutlineCells(frame: String, rows: [String], character: MascotCharacter) -> [(x: Int, y: Int)] {
+    @MainActor static func cachedOutlineCells(frame: String, rows: [String], character: MascotCharacter) -> [(x: Int, y: Int)] {
         let key = "\(character.rawValue)/\(frame)"
         if let hit = outlineCache[key] { return hit }
         let cells = outlineCells(rows, character: character)
