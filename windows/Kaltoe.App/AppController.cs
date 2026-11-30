@@ -37,6 +37,10 @@ internal sealed class AppController : ISettingsHost, IDisposable
     private WorkdaySnapshot _snapshot = WorkdaySnapshot.Waiting(DateTime.Now);
     private WidgetContextMenu? _widgetMenu;
     private bool _widgetVisible = true;
+    /// 화면 잠금 중·절전 중. 이때는 보이지 않으므로 마스코트 애니메이션 타이머를 멈춘다(시간 계산 타이머는 그대로).
+    /// 따로 기억한다 — 절전에서 깨어나도 잠금 화면이면 멈춘 채로 둔다.
+    private bool _sessionLocked;
+    private bool _suspended;
     private bool _hideNoticeShown;   // 숨김 안내 풍선은 실행당 한 번
     private bool _disposed;
     private bool _systemEventsHooked;
@@ -140,7 +144,7 @@ internal sealed class AppController : ISettingsHost, IDisposable
                 : _file.Widget with { X = null, Y = null },
         };
         CreateWidget(PlacementKind.Saved);
-        _animTimer?.Start();
+        SyncAnimTimer();
         SaveFile();
     }
 
@@ -272,13 +276,13 @@ internal sealed class AppController : ISettingsHost, IDisposable
         {
             _widget?.Update(_snapshot, CurrentSettings);
             _widget?.ShowWidget();
-            _animTimer?.Start();
+            SyncAnimTimer();
         }
         else
         {
             CaptureWidgetPosition();
             _widget?.HideWidget();
-            _animTimer?.Stop();
+            SyncAnimTimer();
             if (!_hideNoticeShown)
             {
                 _hideNoticeShown = true;
@@ -337,7 +341,7 @@ internal sealed class AppController : ISettingsHost, IDisposable
             // 모양이 바뀌면 그 모양의 저장 위치로, 글자 크기만 바뀌면 왼쪽 위 모서리를 유지한 채 다시 만든다.
             if (previous.Widget.Style != next.Widget.Style) CaptureWidgetPositionFor(previous.Widget.Style);
             CreateWidget(previous.Widget.Style != next.Widget.Style ? PlacementKind.Saved : PlacementKind.KeepTopLeft);
-            if (_widgetVisible) _animTimer?.Start();
+            SyncAnimTimer();
         }
         Render(now);
     }
@@ -349,7 +353,7 @@ internal sealed class AppController : ISettingsHost, IDisposable
         _tray?.SetCharacter(w.Character, w.CustomPhoto);
         if (w.Character != MascotCharacter.Photo) return;      // 다른 캐릭터는 사진을 쓰지 않으므로 다시 만들 필요가 없다
         CreateWidget(PlacementKind.KeepTopLeft);
-        if (_widgetVisible) _animTimer?.Start();
+        SyncAnimTimer();
         Render(Now());
     }
 
@@ -403,6 +407,14 @@ internal sealed class AppController : ISettingsHost, IDisposable
         _systemEventsHooked = true;
     }
 
+    /// 마스코트 애니메이션은 위젯이 보이고 화면이 잠겨 있지 않을 때만 돈다.
+    /// 움직임은 실제 경과 시간(_wall)으로 계산하므로 멈췄다 다시 돌아도 어긋나지 않는다.
+    private void SyncAnimTimer()
+    {
+        if (_animTimer is null) return;
+        if (_widgetVisible && !_sessionLocked && !_suspended) _animTimer.Start(); else _animTimer.Stop();
+    }
+
     private void UnhookSystemEvents()
     {
         if (!_systemEventsHooked) return;
@@ -420,21 +432,34 @@ internal sealed class AppController : ISettingsHost, IDisposable
             var now = Now();
             switch (e.Reason)
             {
-                case SessionSwitchReason.SessionLock: _engine.NoteLocked(now); break;
-                case SessionSwitchReason.SessionUnlock: _engine.NoteUnlocked(now); break;
-                case SessionSwitchReason.SessionLogon: _engine.NoteActivation(now); break;
+                case SessionSwitchReason.SessionLock: _engine.NoteLocked(now); _sessionLocked = true; break;
+                case SessionSwitchReason.SessionUnlock: _engine.NoteUnlocked(now); _sessionLocked = false; break;
+                case SessionSwitchReason.SessionLogon: _engine.NoteActivation(now); _sessionLocked = false; break;
                 default: return;
             }
+            SyncAnimTimer();
             Render(now);
         });
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed) return;
+                _suspended = true;
+                SyncAnimTimer();
+            });
+            return;
+        }
         if (e.Mode != PowerModes.Resume) return;
         _dispatcher.BeginInvoke(() =>
         {
             if (_disposed || _engine is null) return;
+            _suspended = false;     // 잠금 화면으로 깨어났으면 _sessionLocked 가 계속 멈춰 둔다
+            SyncAnimTimer();
             var now = Now();
             _engine.NoteActivation(now);
             Render(now);
