@@ -34,7 +34,8 @@ struct BubbleShape: Shape {
 struct BubbleWidgetView: View {
     @ObservedObject var store: WorkdayStore
     @ObservedObject var settings: SettingsStore
-    @ObservedObject var clock: AnimationClock
+    /// 구독하지 않는다 — 시계를 따라 다시 그리는 건 ClockedMascot 뿐.
+    let clock: AnimationClock
     @ObservedObject var customPhotos: CustomPhotoStore = .shared
 
     static let baseSize = CGSize(width: 190, height: 120)
@@ -55,10 +56,10 @@ struct BubbleWidgetView: View {
         let tail = 3 * step
         let window = Self.size(fontSize: settings.settings.fontSize)
         return ZStack(alignment: .bottomTrailing) {
-            ScaledMascot(mood: MascotMood.resolve(snap, settings: settings.settings), tick: clock.tick, jumpStart: clock.jumpStart,
-                         outline: true, character: settings.settings.character,
-                         photo: PhotoMascotSource.resolve(customPhoto: settings.settings.customPhoto, photo: customPhotos.photo),
-                         baseSize: Self.baseMascot, ratio: k, onTap: { clock.jump() })
+            ClockedMascot(clock: clock, mood: MascotMood.resolve(snap, settings: settings.settings),
+                          outline: true, character: settings.settings.character,
+                          photo: PhotoMascotSource.resolve(customPhoto: settings.settings.customPhoto, photo: customPhotos.photo),
+                          baseSize: Self.baseMascot, ratio: k)
                 .padding(.trailing, 2 * k)
                 .padding(.bottom, 2 * k)
 
@@ -87,7 +88,7 @@ struct BubbleWidgetView: View {
 struct WidgetRootView: View {
     @ObservedObject var store: WorkdayStore
     @ObservedObject var settings: SettingsStore
-    @ObservedObject var clock: AnimationClock
+    let clock: AnimationClock
     var onClose: () -> Void
 
     var body: some View {

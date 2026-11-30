@@ -47,6 +47,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.setFrame(frame, display: true, animate: false)
     }
 
+    /// 닫으면 SwiftUI 뷰를 떼어 낸다. 창은 재사용하지만(isReleasedWhenClosed = false) 뷰가 남아 있으면
+    /// 보이지 않는 동안에도 매초 미리보기를 다시 그리며 메모리가 계속 쌓인다. 다음 show() 가 새로 만든다.
+    func windowWillClose(_ notification: Notification) {
+        window?.contentView = nil
+    }
+
     private func makeWindow() -> NSWindow {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 520),
                          styleMask: [.titled, .closable, .miniaturizable],

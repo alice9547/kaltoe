@@ -23,10 +23,28 @@ final class AnimationClock: ObservableObject {
     func jump() { jumpStart = tick }
 }
 
+/// 0.1초 시계를 구독하는 마스코트. 시계가 갈 때마다 위젯 전체가 아니라 이 뷰만 다시 그린다.
+struct ClockedMascot: View {
+    @ObservedObject var clock: AnimationClock
+    var mood: MascotMood
+    var outline = false
+    var character: MascotCharacter
+    var photo: PhotoMascotSource
+    var baseSize: CGFloat
+    var ratio: CGFloat
+
+    var body: some View {
+        ScaledMascot(mood: mood, tick: clock.tick, jumpStart: clock.jumpStart, outline: outline,
+                     character: character, photo: photo, baseSize: baseSize, ratio: ratio,
+                     onTap: { [clock] in clock.jump() })
+    }
+}
+
 struct WidgetView: View {
     @ObservedObject var store: WorkdayStore
     @ObservedObject var settings: SettingsStore
-    @ObservedObject var clock: AnimationClock
+    /// 구독하지 않는다 — 시계를 따라 다시 그리는 건 ClockedMascot·CursorLine 뿐.
+    let clock: AnimationClock
     @ObservedObject var customPhotos: CustomPhotoStore = .shared
     var onClose: () -> Void
 
@@ -83,27 +101,30 @@ struct WidgetView: View {
     private var content: some View {
         let snap = store.snapshot
         let lines = WidgetText.lines(for: snap, settings: settings.settings)
-        let cursorOn = (clock.tick / 3) % 2 == 0
         return ZStack(alignment: .bottomTrailing) {
             VStack(alignment: .leading, spacing: 2 * k) {
                 ForEach(lines.indices, id: \.self) { i in
-                    render(lines[i], cursor: i == lines.count - 1 ? cursorOn : nil)
+                    if i == lines.count - 1 {
+                        CursorLine(clock: clock, line: lines[i], font: mono)
+                    } else {
+                        Self.render(lines[i], cursor: nil, font: mono)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.horizontal, 12 * k)
             .padding(.top, 9 * k)
 
-            ScaledMascot(mood: MascotMood.resolve(snap, settings: settings.settings), tick: clock.tick, jumpStart: clock.jumpStart,
-                         character: settings.settings.character,
-                         photo: PhotoMascotSource.resolve(customPhoto: settings.settings.customPhoto, photo: customPhotos.photo),
-                         baseSize: Self.baseMascot, ratio: k, onTap: { clock.jump() })
+            ClockedMascot(clock: clock, mood: MascotMood.resolve(snap, settings: settings.settings),
+                          character: settings.settings.character,
+                          photo: PhotoMascotSource.resolve(customPhoto: settings.settings.customPhoto, photo: customPhotos.photo),
+                          baseSize: Self.baseMascot, ratio: k)
                 .padding(.trailing, 8 * k)
                 .padding(.bottom, 6 * k)
         }
     }
 
-    private func render(_ line: TerminalLine, cursor: Bool?) -> some View {
+    fileprivate static func render(_ line: TerminalLine, cursor: Bool?, font: Font) -> some View {
         var text = Text("")
         for span in line.spans {
             var t = Text(span.text).foregroundColor(color(span.style))
@@ -113,10 +134,10 @@ struct WidgetView: View {
         if let on = cursor {
             text = text + Text("▋").foregroundColor(Color(hex: 0xF2F2F7, opacity: on ? 1 : 0))
         }
-        return text.font(mono).lineLimit(1).fixedSize()
+        return text.font(font).lineLimit(1).fixedSize()
     }
 
-    private func color(_ s: LineStyle) -> Color {
+    private static func color(_ s: LineStyle) -> Color {
         switch s {
         case .prompt, .success: return Color(hex: 0x28C840)
         case .command: return Color(hex: 0xF2F2F7)
@@ -124,5 +145,16 @@ struct WidgetView: View {
         case .accent, .accentBold: return Color(hex: 0xF28C5A)
         case .comment: return Color(hex: 0x6E6E73)
         }
+    }
+}
+
+/// 커서가 깜박이는 마지막 줄. 0.6초 주기로 커서만 바뀌므로 이 줄만 시계를 구독한다.
+private struct CursorLine: View {
+    @ObservedObject var clock: AnimationClock
+    let line: TerminalLine
+    let font: Font
+
+    var body: some View {
+        WidgetView.render(line, cursor: (clock.tick / 3) % 2 == 0, font: font)
     }
 }

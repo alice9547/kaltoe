@@ -62,13 +62,14 @@ struct MascotView: View {
 
     var body: some View {
         let cell = CGFloat(Self.cell(for: character))
-        let rows = character.frames[MascotPlayer.frameName(mood: mood, tick: tick)] ?? []
+        let frameName = MascotPlayer.frameName(mood: mood, tick: tick)
+        let rows = character.frames[frameName] ?? []
         let jump = MascotPlayer.jumpOffset(tick: tick, jumpStart: jumpStart)
         let zs = mood == .sleep ? MascotPlayer.zPixels(tick: tick, gridWidth: character.width) : []
         let w = character.width, h = character.height
         // 외곽선이 격자 밖 1칸까지 나가므로 그리는 영역에 여유(1칸)를 두고, 레이아웃 크기는 그대로 둔다.
         let margin = outline ? 1 : 0
-        let silhouette = outline ? Self.outlineCells(rows, character: character) : []
+        let silhouette = outline ? Self.cachedOutlineCells(frame: frameName, rows: rows, character: character) : []
         Canvas { context, _ in
             context.withCGContext { cg in
                 cg.setShouldAntialias(false)
@@ -98,6 +99,17 @@ struct MascotView: View {
 }
 
 extension MascotView {
+    /// 프레임별 외곽선 칸 (프레임 그림은 바뀌지 않으므로 한 번만 계산). 메인 스레드(뷰 body)에서만 쓴다.
+    private static var outlineCache: [String: [(x: Int, y: Int)]] = [:]
+
+    static func cachedOutlineCells(frame: String, rows: [String], character: MascotCharacter) -> [(x: Int, y: Int)] {
+        let key = "\(character.rawValue)/\(frame)"
+        if let hit = outlineCache[key] { return hit }
+        let cells = outlineCells(rows, character: character)
+        outlineCache[key] = cells
+        return cells
+    }
+
     /// 불투명 픽셀(장식 제외)의 상하좌우 이웃인 투명 칸(격자 밖 -1…크기 포함).
     static func outlineCells(_ rows: [String], character: MascotCharacter = .maltese) -> [(x: Int, y: Int)] {
         let decoration = character.decorationPixels

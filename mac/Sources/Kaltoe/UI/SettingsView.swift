@@ -3,7 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
-    @ObservedObject var store: WorkdayStore          // 미리보기가 매초 따라가도록
+    /// 매초 바뀌는 건 미리보기 한 줄뿐이라 여기서는 구독하지 않는다 (SettingsPreviewLine 만 구독).
+    let store: WorkdayStore
     let settingsStore: SettingsStore
     let actions: AppActions
     /// 오늘 저장된 유동 모드 출근 기록 (미리보기용).
@@ -138,9 +139,7 @@ struct SettingsView: View {
 
             Divider()
             VStack(alignment: .leading, spacing: 4) {
-                Text(WidgetText.previewLine(settings: draft, detectedClockIn: detectedClockIn(), now: store.snapshot.now))
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.secondary)
+                SettingsPreviewLine(store: store, settings: draft, detectedClockIn: detectedClockIn)
                 ForEach(shownErrors.indices, id: \.self) { i in
                     Text(shownErrors[i].message).font(.system(size: 12)).foregroundColor(.red)
                 }
@@ -273,6 +272,19 @@ struct SettingsView: View {
             content()
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// 설정 미리보기 한 줄. 매초 이 줄만 다시 그린다 (설정 화면 전체가 매초 다시 그려지지 않게).
+private struct SettingsPreviewLine: View {
+    @ObservedObject var store: WorkdayStore
+    let settings: WorkSettings
+    let detectedClockIn: () -> Date?
+
+    var body: some View {
+        Text(WidgetText.previewLine(settings: settings, detectedClockIn: detectedClockIn(), now: store.snapshot.now))
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundColor(.secondary)
     }
 }
 

@@ -48,6 +48,10 @@ final class WidgetController {
     private var currentFontSize: Int
     private var currentStyle: WidgetStyle
     private var mouseUpMonitor: Any?
+    /// 화면 잠금·잠자기 알림 구독. 잠겨 있거나 화면이 꺼진 동안은 애니메이션 시계를 멈춘다 (시간 계산은 WorkdayStore 가 따로 한다).
+    private var pauseObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var screenLocked = false
+    private var screenAsleep = false
     private var hosting: WidgetHostingView<WidgetRootView>!
 
     /// 위젯 오른쪽 클릭 때 띄울 메뉴. 메뉴바 메뉴와 같은 NSMenu 를 만들어 준다.
@@ -90,6 +94,7 @@ final class WidgetController {
             if let self, event.window === self.panel { self.rescueIfOffscreen() }
             return event
         }
+        observeSessionPause()
         // 드래그 중·후의 위치를 저장한다.
         moveObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: panel, queue: .main
@@ -149,13 +154,41 @@ final class WidgetController {
     deinit {
         if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
         if let mouseUpMonitor { NSEvent.removeMonitor(mouseUpMonitor) }
+        for (center, token) in pauseObservers { center.removeObserver(token) }
+    }
+
+    /// 잠금·잠자기·화면 꺼짐 → 멈춤, 해제·깨어남·화면 켜짐 → 다시 (위젯이 보일 때만).
+    private func observeSessionPause() {
+        let distributed = DistributedNotificationCenter.default()
+        let workspace = NSWorkspace.shared.notificationCenter
+        // 잠금과 화면 꺼짐은 따로 기억한다 — 화면이 켜져도 아직 잠겨 있으면 멈춘 채로 둔다.
+        let events: [(NotificationCenter, Notification.Name, (WidgetController) -> Void)] = [
+            (distributed, Notification.Name("com.apple.screenIsLocked"), { $0.screenLocked = true }),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked"), { $0.screenLocked = false }),
+            (workspace, NSWorkspace.willSleepNotification, { $0.screenAsleep = true }),
+            (workspace, NSWorkspace.didWakeNotification, { $0.screenAsleep = false }),
+            (workspace, NSWorkspace.screensDidSleepNotification, { $0.screenAsleep = true }),
+            (workspace, NSWorkspace.screensDidWakeNotification, { $0.screenAsleep = false }),
+        ]
+        for (center, name, apply) in events {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                apply(self)
+                self.syncClock()
+            }
+            pauseObservers.append((center, token))
+        }
+    }
+
+    private func syncClock() {
+        if panel.isVisible && !screenLocked && !screenAsleep { clock.start() } else { clock.stop() }
     }
 
     var isVisible: Bool { panel.isVisible }
 
     func show() {
         panel.orderFrontRegardless()
-        clock.start()
+        syncClock()
         defaults.set(true, forKey: Key.visible)
     }
 
