@@ -73,6 +73,39 @@ public class NotificationTests
     }
 }
 
+public class ClockInRulesTests
+{
+    [Fact]
+    public void FirstUse_SetWhenUnlocked_KeptAfterRelock()
+    {
+        var f = ClockInRules.FirstUse(null, At(8, 50), false, At(8, 50));
+        Assert.Equal(At(8, 50), f);
+        Assert.Equal(At(8, 50), ClockInRules.FirstUse(f, At(9, 20), false, At(9, 20)));
+    }
+
+    [Fact]
+    public void FirstUse_NotSetWhileLocked() => Assert.Null(ClockInRules.FirstUse(null, At(9, 5), true, At(9, 5)));
+
+    [Fact]
+    public void FirstUse_YesterdayDropped_ClampedToMidnight()
+    {
+        var yesterday = At(23, 0).AddDays(-1);
+        Assert.Equal(At(0, 0), ClockInRules.FirstUse(yesterday, yesterday, false, At(0, 30)));
+        Assert.Null(ClockInRules.FirstUse(yesterday, yesterday, true, At(7, 0)));
+    }
+
+    [Fact]
+    public void Decide_BeforeEarliest_GivesEarliest_AfterGivesItself()
+    {
+        var nine = new TimeOnly(9, 0);
+        Assert.Equal(At(9, 0), ClockInRules.Decide(At(9, 20), At(8, 50), nine));
+        Assert.Equal(At(9, 16), ClockInRules.Decide(At(9, 16), At(9, 16), nine));
+        Assert.Null(ClockInRules.Decide(At(8, 59), At(8, 50), nine));
+        Assert.Null(ClockInRules.Decide(At(9, 30), null, nine));
+        Assert.Null(ClockInRules.Decide(At(9, 30), At(8, 0).AddDays(-1), nine));
+    }
+}
+
 public class RecoveryTests
 {
     private static SystemEvent Ev(int h, int m, SystemEventKind k = SystemEventKind.Wake) => new(At(h, m), k);
@@ -85,11 +118,23 @@ public class RecoveryTests
     }
 
     [Fact]
-    public void Pick_IgnoresOutsideRange()
+    public void Pick_IgnoresAfterNowAndYesterday()
     {
-        var events = new[] { Ev(8, 59), Ev(11, 1), Ev(9, 30) };
+        var yesterday = new SystemEvent(At(23, 50).AddDays(-1), SystemEventKind.Wake);
+        var events = new[] { yesterday, Ev(11, 1), Ev(9, 30) };
         Assert.Equal(At(9, 30), Recovery.Pick(events, At(9, 0), At(11, 0)));
     }
+
+    [Fact]
+    public void Pick_EventBeforeEarliestStart_ClampsToEarliestStart()
+    {
+        // 8:59 에 켜고 계속 썼으면 9시 이후 다음 이벤트(9:30)가 아니라 9시 출근
+        var events = new[] { Ev(8, 59), Ev(9, 30) };
+        Assert.Equal(At(9, 0), Recovery.Pick(events, At(9, 0), At(11, 0)));
+    }
+
+    [Fact]
+    public void QueryStart_IsMidnightOfThatDay() => Assert.Equal(At(0, 0), Recovery.QueryStart(At(9, 0)));
 
     [Fact]
     public void Pick_BoundariesInclusive()

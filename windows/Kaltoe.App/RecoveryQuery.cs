@@ -3,10 +3,10 @@ using Kaltoe.Core;
 
 namespace Kaltoe.App;
 
-/// 사후 복구(spec 2절 6번): System 이벤트 로그에서 earliestStart~지금 사이의 절전 해제·부팅·로그온 이벤트를 찾는다.
+/// 사후 복구(spec 2절 6번): System 이벤트 로그에서 오늘 0시~지금 사이의 절전 해제·부팅·로그온 이벤트를 찾는다.
 internal static class RecoveryQuery
 {
-    /// 결과: 가장 이른 이벤트 시각(없으면 earliestStart). 조회 실패·10초 초과면 null.
+    /// 결과: 가장 이른 이벤트 시각을 earliestStart 로 올려 맞춘 값(없으면 earliestStart). 조회 실패·10초 초과면 null.
     public static async Task<DateTime?> RunAsync(RecoveryRequest request)
     {
         try
@@ -32,7 +32,7 @@ internal static class RecoveryQuery
         try
         {
             // 엔진의 시각은 로컬 벽시계(Kind 없음) — 이벤트 로그 쿼리는 UTC.
-            var fromUtc = DateTime.SpecifyKind(request.EarliestStart, DateTimeKind.Local).ToUniversalTime();
+            var fromUtc = DateTime.SpecifyKind(Recovery.QueryStart(request.EarliestStart), DateTimeKind.Local).ToUniversalTime();
             var toUtc = DateTime.SpecifyKind(request.Now, DateTimeKind.Local).ToUniversalTime();
             var xpath = Recovery.BuildXPath(fromUtc, toUtc);
 

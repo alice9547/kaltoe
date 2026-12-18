@@ -12,6 +12,8 @@ public sealed class WorkdayEngine
 
     private string _dayKey = "";
     private DateTime _activation;
+    /// 오늘 처음 잠금 해제된 채로 쓰기 시작한 시각 (규칙 2). 날이 바뀌면 ClockInRules.FirstUse 가 버린다.
+    private DateTime? _firstUse;
     private DateTime _launchedAt;
     private DateTime _lastTick;
     private bool _locked;
@@ -44,6 +46,7 @@ public sealed class WorkdayEngine
         _launchedAt = _activation = _lastTick = now;
         _locked = isLocked;
         _dayKey = DayKey.Of(now);
+        UpdateFirstUse(now);
         if (_state.Purge(now)) StateChanged?.Invoke();
         if (NeedsRecovery(now)) StartRecovery(now);
     }
@@ -69,6 +72,7 @@ public sealed class WorkdayEngine
 
     public void NoteLocked(DateTime now)
     {
+        UpdateFirstUse(now);
         _locked = true;
         SyncDay(now);
     }
@@ -153,12 +157,16 @@ public sealed class WorkdayEngine
         if (_state.Purge(now)) StateChanged?.Invoke();
     }
 
-    /// 규칙 2·3·4. 복구가 진행 중이면 보류(규칙 6).
+    private void UpdateFirstUse(DateTime now)
+        => _firstUse = ClockInRules.FirstUse(_firstUse, _activation, _locked, now);
+
+    /// 규칙 2·3. 복구가 진행 중이면 보류(규칙 6).
     private void Evaluate(DateTime now)
     {
+        UpdateFirstUse(now);
         if (_settings.Mode != WorkMode.Flexible || _pendingToken is not null) return;
         if (_state.GetClockIn(DayKey.Of(now)) is not null) return;
-        if (ClockInRules.Decide(now, _activation, _locked, _settings.Flexible.EarliestStart) is { } t)
+        if (ClockInRules.Decide(now, _firstUse, _settings.Flexible.EarliestStart) is { } t)
             Record(t, now);
     }
 

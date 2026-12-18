@@ -28,8 +28,7 @@ public class EngineTests
     public void Rule2_UnlockAt0916_RecordsThen()
     {
         var h = new Harness();
-        h.Engine.Start(At(8, 0));
-        h.Engine.NoteLocked(At(8, 5));
+        h.Engine.Start(At(8, 0), isLocked: true);   // 밤새 잠겨 있음
         h.Engine.Tick(At(9, 15));
         Assert.Null(h.Record(Day));
         h.Engine.NoteUnlocked(At(9, 16));
@@ -62,14 +61,42 @@ public class EngineTests
     public void Rule4_WhileLocked_NoRecord_EvenAfterEarliest()
     {
         var h = new Harness();
-        h.Engine.Start(At(8, 0));
-        h.Engine.NoteLocked(At(8, 30));
+        h.Engine.Start(At(8, 0), isLocked: true);
         for (var t = At(8, 55); t <= At(9, 30); t = t.AddMinutes(1)) h.Engine.Tick(t);
         Assert.Null(h.Record(Day));
         h.Engine.NoteActivation(At(9, 31));   // 잠긴 채로의 깨어남 알림
         Assert.Null(h.Record(Day));
         h.Engine.NoteUnlocked(At(9, 40));
         Assert.Equal(At(9, 40), h.Record(Day));
+    }
+
+    // ── 규칙 2: 그날 처음 푼 시각이 earliestStart 전이면 그때 잠겨 있어도 earliestStart ──
+
+    [Fact]
+    public void Rule2_UnlockedAt0850_LockedThroughNine_RecordsAt0900()
+    {
+        var h = new Harness();
+        h.Engine.Start(At(8, 0), isLocked: true);
+        h.Engine.NoteUnlocked(At(8, 50));
+        h.Engine.NoteLocked(At(8, 55));
+        h.Engine.Tick(At(8, 59, 59));
+        Assert.Null(h.Record(Day));
+        h.Engine.Tick(At(9, 0));
+        Assert.Equal(At(9, 0), h.Record(Day));
+        h.Engine.NoteUnlocked(At(9, 20));
+        Assert.Equal(At(9, 0), h.Record(Day));
+    }
+
+    [Fact]
+    public void Rule2_UsedAcrossMidnight_NextDayRecordsAtEarliest()
+    {
+        var h = new Harness();
+        h.Engine.Start(At(23, 0));   // 어제(테스트 날) 23시부터 풀린 채로 사용 → 복구 요청 생김
+        var tomorrow = Day.AddDays(1);
+        h.Engine.Tick(tomorrow.AddMinutes(30));
+        h.Engine.NoteLocked(tomorrow.AddHours(1));
+        h.Engine.Tick(tomorrow.AddHours(9));
+        Assert.Equal(tomorrow.AddHours(9), h.Record(tomorrow));
     }
 
     [Fact]
@@ -95,6 +122,7 @@ public class EngineTests
         Assert.Equal(At(9, 1), h.Record(Day));
 
         var tomorrow = Day.AddDays(1);
+        h.Engine.NoteLocked(At(23, 0));         // 밤에 잠그고 퇴근
         h.Engine.Tick(tomorrow.AddHours(1));   // 01:00 — 새 날, earliest 전
         Assert.Null(h.Record(tomorrow));
         Assert.Equal(WorkPhase.Waiting, h.Engine.Snapshot(tomorrow.AddHours(1)).Phase);
@@ -120,10 +148,10 @@ public class EngineTests
     public void TimerGap_TwoSeconds_RefreshesActivation()
     {
         var h = new Harness();
-        h.Engine.Start(At(8, 0));
+        h.Engine.Start(At(8, 0), isLocked: true);
         h.Engine.Tick(At(8, 0, 1));
-        // 절전: 08:00:01 → 09:30:00 (타이머가 건너뜀). 활성화 시각 = 09:30
-        h.Engine.Tick(At(9, 30));
+        h.Engine.NoteUnlocked(At(9, 30, 0));    // 절전에서 깨어나 해제
+        h.Engine.Tick(At(9, 30, 1));
         Assert.Equal(At(9, 30), h.Record(Day));
     }
 

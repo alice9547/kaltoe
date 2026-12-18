@@ -31,6 +31,8 @@ final class WorkdayEngine {
     /// 유동 모드의 오늘 출근 기록. 고정 모드에서는 쓰지 않는다 (저장된 기록은 그대로 둔다).
     private var detectedClockIn: Date?
     private var activation: Date
+    /// 오늘 처음 잠금 해제된 채로 쓰기 시작한 시각 (규칙 2). 날이 바뀌면 ClockInRules.firstUse 가 버린다.
+    private var firstUse: Date?
     private var isLocked = false
     private var launchedAt: Date
     private var lastTick: Date
@@ -91,6 +93,7 @@ final class WorkdayEngine {
         lastTick = now
         isLocked = env.isScreenLocked()
         dayKey = ClockInRules.dayKey(now, calendar: env.calendar)
+        updateFirstUse(now: now)
 
         storage.purge(now: now)
         env.requestNotificationAuthorization()
@@ -189,8 +192,14 @@ final class WorkdayEngine {
             lastTick = now
         }
         syncDay(now: now)
+        updateFirstUse(now: now)
         evaluate(now: now)
         publish(now: now)
+    }
+
+    private func updateFirstUse(now: Date) {
+        firstUse = ClockInRules.firstUse(current: firstUse, activation: activation, isLocked: isLocked,
+                                         now: now, calendar: env.calendar)
     }
 
     // MARK: - 상태 전이
@@ -207,10 +216,10 @@ final class WorkdayEngine {
         refreshNotifications(now: now)   // 고정 모드는 새 날 알림을 여기서 예약
     }
 
-    /// 규칙 2·3·4: 유동 모드에서 기록이 없고 복구도 대기 중이 아니면 지금 기록할지 판단.
+    /// 규칙 2·3: 유동 모드에서 기록이 없고 복구도 대기 중이 아니면 지금 기록할지 판단.
     private func evaluate(now: Date) {
         guard settings.mode == .flexible, detectedClockIn == nil, recoveryPendingForDay == nil else { return }
-        if let t = ClockInRules.decide(now: now, activation: activation, isLocked: isLocked,
+        if let t = ClockInRules.decide(now: now, firstUse: firstUse,
                                        earliestStart: settings.earliestStart, calendar: env.calendar) {
             record(t, now: now)
         }

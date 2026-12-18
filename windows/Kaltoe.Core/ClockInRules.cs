@@ -3,16 +3,27 @@ namespace Kaltoe.Core;
 
 public static class ClockInRules
 {
-    /// 규칙 2·3·4: 지금 출근으로 기록할 시각. 기록하면 안 되는 상황이면 null.
+    /// 규칙 2: 오늘 처음 쓰기 시작한 시각(첫 사용 시각) 갱신.
+    /// - 이미 오늘 첫 사용 시각이 있으면 그대로 (잠갔다 다시 풀어도 바뀌지 않는다).
+    /// - 없으면 화면이 잠기지 않았을 때만 정한다: 활성화 시각(오늘 0시 이전이면 0시, 미래면 지금).
+    public static DateTime? FirstUse(DateTime? current, DateTime activation, bool isLocked, DateTime now)
+    {
+        if (current is { } c && c.Date == now.Date) return c;
+        if (isLocked) return null;
+        var act = activation < now ? activation : now;
+        return act > now.Date ? act : now.Date;
+    }
+
+    /// 규칙 2·3: 지금 출근으로 기록할 시각. 기록하면 안 되는 상황이면 null.
     /// - 지금 &lt; 오늘 earliestStart → null (규칙 3)
-    /// - 화면 잠금 중 → null (규칙 4)
-    /// - 그 외 → max(earliestStart, 활성화 시각) (규칙 2)
-    public static DateTime? Decide(DateTime now, DateTime activation, bool isLocked, TimeOnly earliestStart)
+    /// - 오늘 아직 쓰기 시작하지 않음(첫 사용 시각 없음) → null
+    /// - 그 외 → max(earliestStart, 첫 사용 시각). earliestStart 전에 한 번 풀었으면
+    ///   earliestStart 순간에 잠겨 있어도 earliestStart 로 기록한다.
+    public static DateTime? Decide(DateTime now, DateTime? firstUse, TimeOnly earliestStart)
     {
         var earliest = now.Date + earliestStart.ToTimeSpan();
-        if (now < earliest || isLocked) return null;
-        // 활성화 시각이 미래일 수는 없다(시계 보정 방어).
-        var act = activation < now ? activation : now;
-        return act > earliest ? act : earliest;
+        if (now < earliest || firstUse is not { } f || f.Date != now.Date) return null;
+        var used = f < now ? f : now;
+        return used > earliest ? used : earliest;
     }
 }

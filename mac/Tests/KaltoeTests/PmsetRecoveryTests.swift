@@ -51,15 +51,32 @@ final class PmsetRecoveryTests: XCTestCase {
 
     // 복구 시각 결정
 
-    func testRecovery_picksFirstFullWakeAfterNine_excludingBeforeNine() {
-        // 8:55 FullWake 는 9시 이전이므로 제외 → 09:16:46
-        let t = PmsetRecovery.clockIn(fromLog: real, boot: nil, nineAM: nine, now: TestCalendar.date(15, 0))
+    func testRecovery_fullWakeBeforeNine_clampsToNine() {
+        // 8:55 에 깨워 계속 썼으면 9시 이후 다음 깨어남(09:16:46)이 아니라 9시 출근
+        let t = PmsetRecovery.clockIn(fromLog: real, boot: nil, nineAM: nine, now: TestCalendar.date(15, 0), calendar: cal)
+        XCTAssertEqual(t, nine)
+    }
+
+    func testRecovery_picksFirstFullWakeAfterNine_whenNoneBefore() {
+        let log = """
+        2026-11-23 10:05:14 +0900 Wake                \tDarkWake to FullWake from Deep Idle [CDNVA] : due to UserActivity Assertion
+        2026-11-23 09:16:46 +0900 Wake                \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity
+        """
+        let t = PmsetRecovery.clockIn(fromLog: log, boot: nil, nineAM: nine, now: TestCalendar.date(15, 0), calendar: cal)
         XCTAssertEqual(t, TestCalendar.date(9, 16, 46))
     }
 
+    func testRecovery_ignoresYesterdaysWakeAndBoot() {
+        let log = "2026-11-22 23:50:00 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity\n"
+            + "2026-11-23 10:20:00 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
+        let yesterdayBoot = TestCalendar.date(9, 0).addingTimeInterval(-86_400)
+        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: yesterdayBoot, nineAM: nine, now: TestCalendar.date(11, 0), calendar: cal),
+                       TestCalendar.date(10, 20))
+    }
+
     func testRecovery_ignoresFullWakesAfterNow() {
-        let t = PmsetRecovery.clockIn(fromLog: real, boot: nil, nineAM: nine, now: TestCalendar.date(9, 10))
-        XCTAssertEqual(t, nine, "9:10 시점엔 아직 9시 이후 FullWake 가 없다")
+        let t = PmsetRecovery.clockIn(fromLog: real, boot: nil, nineAM: nine, now: TestCalendar.date(9, 10), calendar: cal)
+        XCTAssertEqual(t, nine, "9:10 시점의 후보는 8:55 뿐 → 9시")
     }
 
     func testRecovery_darkWakeOnlyIsNotCandidate_noCandidateMeansNine() {
@@ -67,26 +84,27 @@ final class PmsetRecoveryTests: XCTestCase {
         2026-11-23 09:20:00 +0900 DarkWake            \tDarkWake from Deep Idle [CDNP] : due to x
         2026-11-23 09:40:00 +0900 DarkWake            \tDarkWake from Deep Idle [CDNP] : due to y
         """
-        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: nil, nineAM: nine, now: TestCalendar.date(11, 0)), nine)
+        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: nil, nineAM: nine, now: TestCalendar.date(11, 0), calendar: cal), nine)
     }
 
     func testRecovery_emptyLogMeansNine() {
-        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: "", boot: nil, nineAM: nine, now: TestCalendar.date(11, 0)), nine)
+        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: "", boot: nil, nineAM: nine, now: TestCalendar.date(11, 0), calendar: cal), nine)
     }
 
     func testRecovery_bootAfterNineIsCandidate_earliestWins() {
         let now = TestCalendar.date(15, 0)
+        let log = "2026-11-23 09:16:46 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
         // 부팅 09:05 < 첫 FullWake 09:16:46 → 부팅 채택
-        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: real, boot: TestCalendar.date(9, 5), nineAM: nine, now: now),
+        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: TestCalendar.date(9, 5), nineAM: nine, now: now, calendar: cal),
                        TestCalendar.date(9, 5))
         // 부팅 09:30 > 09:16:46 → FullWake 채택
-        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: real, boot: TestCalendar.date(9, 30), nineAM: nine, now: now),
+        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: TestCalendar.date(9, 30), nineAM: nine, now: now, calendar: cal),
                        TestCalendar.date(9, 16, 46))
     }
 
-    func testRecovery_bootBeforeNineIsNotCandidate() {
+    func testRecovery_bootBeforeNineClampsToNine() {
         let log = "2026-11-23 09:40:00 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
-        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: TestCalendar.date(7, 0), nineAM: nine, now: TestCalendar.date(11, 0)),
-                       TestCalendar.date(9, 40))
+        XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: TestCalendar.date(7, 0), nineAM: nine, now: TestCalendar.date(11, 0), calendar: cal),
+                       nine, "7시에 켜서 계속 썼으면 9시 출근")
     }
 }

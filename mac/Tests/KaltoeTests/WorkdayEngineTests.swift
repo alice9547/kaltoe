@@ -59,9 +59,10 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 규칙 2 (실시간)
 
     func testUnlockAt916_clocksIn916() {
+        locked = true                                       // 밤새 잠겨 있음
         let e = makeEngine(); e.bootstrap()
         XCTAssertEqual(store.snapshot.phase, .waiting)
-        at(8, 59); locked = true; e.noteScreenLocked()      // 밤새 잠겨 있음
+        at(8, 59); e.tick()
         at(9, 16); locked = false; e.noteScreenUnlocked()
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 16))
         XCTAssertEqual(store.snapshot.clockOut, TestCalendar.date(18, 16))
@@ -78,21 +79,25 @@ final class WorkdayEngineTests: XCTestCase {
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 0))
     }
 
-    func testLockedAt850_reunlockedAt920_clocksIn920() {
-        at(8, 40)
+    func testUnlockedAt850_lockedThroughNine_clocksInAtNine() {
+        // 그날 처음 푼 시각(8:50)이 9시 전이면 9시에 잠겨 있어도 09:00
+        locked = true
+        at(8, 0)
         let e = makeEngine(); e.bootstrap()
-        at(8, 50); locked = true; e.noteScreenLocked()
-        at(9, 0); e.tick()                                  // 잠긴 채 9시 통과 — 기록 안 함
-        at(9, 10); e.tick()
+        at(8, 50); locked = false; e.noteScreenUnlocked()
+        at(8, 55); locked = true; e.noteScreenLocked()
+        at(8, 59, 59); e.tick()
         XCTAssertEqual(store.snapshot.phase, .waiting)
+        at(9, 0); e.tick()
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 0))
         at(9, 20); locked = false; e.noteScreenUnlocked()
-        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 20))
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 0))
     }
 
     func testDarkWakeWhileLocked_isNotClockIn() {
         at(8, 0)
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        locked = true; e.noteScreenLocked()
         at(9, 5); e.noteWake()                              // 잠긴 채 자동 깨어남
         at(9, 6); e.tick()
         XCTAssertEqual(store.snapshot.phase, .waiting)
@@ -100,26 +105,37 @@ final class WorkdayEngineTests: XCTestCase {
 
     func testTimerGapOver2Seconds_refreshesActivation() {
         at(8, 40)
+        locked = true
         let e = makeEngine(); e.bootstrap()
         at(8, 41); e.tick()
-        // 잠자기: 타이머가 9:30 까지 건너뜀. 깨어난 순간부터 쓴 것으로 본다.
+        // 잠자기: 타이머가 9:30 까지 건너뜀. 풀린 채로 깨어났으면 그 순간부터 쓴 것으로 본다.
+        locked = false
         at(9, 30); e.tick()
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 30))
     }
 
     func testTimerGapWhileLocked_doesNotClockIn() {
         at(8, 40)
-        let e = makeEngine(); e.bootstrap()
         locked = true
+        let e = makeEngine(); e.bootstrap()
         at(9, 30); e.tick()
         XCTAssertEqual(store.snapshot.phase, .waiting)
+    }
+
+    func testUsedAt840_sleptAndWokeLockedAt930_clocksInAtNine() {
+        at(8, 40)
+        let e = makeEngine(); e.bootstrap()                 // 8:40 풀린 채로 사용
+        locked = true
+        at(9, 30); e.tick()
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 0))
     }
 
     // MARK: 규칙 1
 
     func testRecordIsFixedForTheDay() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 16))
         at(9, 40); locked = true; e.noteScreenLocked()
         at(10, 30); locked = false; e.noteScreenUnlocked()
@@ -127,8 +143,9 @@ final class WorkdayEngineTests: XCTestCase {
     }
 
     func testRecordSurvivesRestart_withoutRecovery() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         at(11, 0)
         let relaunched = makeEngine(); relaunched.bootstrap()
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 16))
@@ -139,21 +156,34 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 규칙 5
 
     func testMidnightReturnsToWaiting_andNewDayRecordsSeparately() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         XCTAssertEqual(store.snapshot.phase, .working)
-        at(23, 59, 59); e.tick()
+        at(23, 59, 59); locked = true; e.noteScreenLocked()
         at(0, 0, 1, day: 24); e.tick()
         XCTAssertEqual(store.snapshot.phase, .waiting)
         XCTAssertNil(store.snapshot.clockIn)
-        at(9, 30, day: 24); e.noteActivation()
+        at(9, 30, day: 24); locked = false; e.noteScreenUnlocked()
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 30, day: 24))
         XCTAssertNotNil(defaults.object(forKey: "clockIn.2026-11-23"), "전날 기록은 14일 보관")
     }
 
-    func testSleepAcrossMidnight_handledRightAfterWake() {
+    func testUsedAcrossMidnight_nextDayClocksInAtNine() {
+        // 자정을 넘겨 풀린 채로 쓰고 있었으면 다음 날 첫 사용은 0시 → 09:00
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(23, 0); locked = false; e.noteScreenUnlocked()
+        at(0, 30, day: 24); e.tick()
+        at(1, 0, day: 24); locked = true; e.noteScreenLocked()
+        at(9, 0, day: 24); e.tick()
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 0, day: 24))
+    }
+
+    func testSleepAcrossMidnight_handledRightAfterWake() {
+        locked = true
+        let e = makeEngine(); e.bootstrap()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         // 자는 동안 날짜가 바뀌고 7시에 깨어남 (잠금 상태)
         at(7, 0, day: 24); locked = true; e.noteWake()
         XCTAssertEqual(store.snapshot.phase, .waiting)
@@ -237,8 +267,9 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 스냅샷 매초
 
     func testSnapshotUpdatesEveryTick_andPhasesAdvance() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         at(18, 6); e.tick()
         XCTAssertEqual(store.snapshot.phase, .almostDone)
         XCTAssertEqual(store.snapshot.remaining, 600, accuracy: 0.001)
@@ -292,8 +323,9 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 유동 모드 설정 변경
 
     func testFlexible_workMinutesChangeRecalculatesImmediately() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         XCTAssertEqual(store.snapshot.clockOut, TestCalendar.date(18, 16))
         change { $0.workMinutes = 480 }
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 16), "출근 기록은 그대로")
@@ -327,8 +359,9 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 모드 전환
 
     func testSwitchFlexibleToFixed_andBack_keepsDetectedRecord() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         at(10, 0)
         change { $0.mode = .fixed }
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(8, 30))
@@ -364,8 +397,9 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 점심·알림 설정 반영
 
     func testLunchSettingsChangeAppliesImmediately() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         at(11, 40)
         e.tick()
         XCTAssertEqual(store.snapshot.phase, .working)
@@ -378,8 +412,9 @@ final class WorkdayEngineTests: XCTestCase {
     }
 
     func testSettingsChangeReplacesNotificationsForToday() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 16); e.noteActivation()
+        at(9, 16); locked = false; e.noteScreenUnlocked()
         let before = replaced.count
         change { $0.lunchEnabled = true }
         XCTAssertEqual(replaced.count, before + 1)
@@ -394,8 +429,9 @@ final class WorkdayEngineTests: XCTestCase {
     // MARK: 오늘 출근 다시 감지
 
     func testRedetectToday_clearsRecordAndRunsRecovery() {
+        locked = true
         let e = makeEngine(); e.bootstrap()
-        at(9, 40); e.noteActivation()
+        at(9, 40); locked = false; e.noteScreenUnlocked()
         XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 40))
         at(11, 0)
         e.redetectToday()

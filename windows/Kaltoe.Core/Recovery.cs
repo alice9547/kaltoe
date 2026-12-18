@@ -30,16 +30,21 @@ public static class Recovery
         _ => null,
     };
 
-    /// earliestStart~now (양끝 포함) 사이 가장 이른 이벤트 시각. 없으면 earliestStart.
+    /// 조회 시작 시각: earliestStart 가 속한 날 0시. 9시 전에 켜고 계속 쓴 경우도 찾기 위해 그날 전체를 본다.
+    public static DateTime QueryStart(DateTime earliestStart) => earliestStart.Date;
+
+    /// 그날 0시~now (양끝 포함) 사이 가장 이른 이벤트 시각을 earliestStart 로 올려 맞춘다
+    /// (9시 전에 켜고 계속 썼으면 9시 출근 — 평소 감지 규칙 2와 같다). 없으면 earliestStart.
     public static DateTime Pick(IEnumerable<SystemEvent> events, DateTime earliestStart, DateTime now)
     {
+        var dayStart = QueryStart(earliestStart);
         DateTime? best = null;
         foreach (var e in events)
         {
-            if (e.Time < earliestStart || e.Time > now) continue;
+            if (e.Time < dayStart || e.Time > now) continue;
             if (best is null || e.Time < best) best = e.Time;
         }
-        return best ?? earliestStart;
+        return best is { } b && b > earliestStart ? b : earliestStart;
     }
 
     /// 조회 실패·타임아웃 때의 대체값: max(earliestStart, 앱 실행 시각).

@@ -78,7 +78,7 @@ xattr -dr com.apple.quarantine /Applications/Kaltoe.app && open /Applications/Ka
 
 | 상태 | 언제 | 터미널 | 말풍선 |
 |---|---|---|---|
-| **출근 전** | 아직 출근이 안 잡혔을 때 (유동: 기준 시각 이후 첫 잠금 해제 전 / 고정: 출근 시각 전) | <img src="docs/screenshots/terminal-waiting.png" width="300" alt="출근 전 터미널"> | <img src="docs/screenshots/bubble-waiting.png" width="180" alt="출근 전 말풍선"> |
+| **출근 전** | 아직 출근이 안 잡혔을 때 (유동: 기준 시각 전이거나 오늘 아직 잠금 해제 전 / 고정: 출근 시각 전) | <img src="docs/screenshots/terminal-waiting.png" width="300" alt="출근 전 터미널"> | <img src="docs/screenshots/bubble-waiting.png" width="180" alt="출근 전 말풍선"> |
 | **점심 전** | 점심시간을 켰을 때, 점심까지 남은 시간 | <img src="docs/screenshots/terminal-beforelunch.png" width="300" alt="점심 전 터미널"> | <img src="docs/screenshots/bubble-beforelunch.png" width="180" alt="점심 전 말풍선"> |
 | **점심시간** | 점심이 끝날 때까지 남은 시간 | <img src="docs/screenshots/terminal-lunch.png" width="300" alt="점심시간 터미널"> | <img src="docs/screenshots/bubble-lunch.png" width="180" alt="점심시간 말풍선"> |
 | **근무 중** | 퇴근까지 남은 시간과 진행률 | <img src="docs/screenshots/terminal-working.png" width="300" alt="근무 중 터미널"> | <img src="docs/screenshots/bubble-working.png" width="180" alt="근무 중 말풍선"> |
@@ -106,7 +106,7 @@ xattr -dr com.apple.quarantine /Applications/Kaltoe.app && open /Applications/Ka
 
 | 항목 | 설명 |
 |---|---|
-| **출근 방식 — 유동** | 지정한 시각(`출근 인정 시작`, 기본 09:00) 이후 컴퓨터를 처음 켠 시각이 출근입니다. 그 전부터 쓰고 있었으면 그 시각으로 칩니다. 퇴근은 출근 + `근무 시간`(기본 9시간, 점심 포함)입니다. |
+| **출근 방식 — 유동** | 그날 처음 잠금을 푼 시각이 출근입니다. 지정한 시각(`출근 인정 시작`, 기본 09:00)보다 이르면 그 시각으로 칩니다 (8:50에 풀고 잠깐 잠갔다가 9:20에 다시 풀어도 09:00). 퇴근은 출근 + `근무 시간`(기본 9시간, 점심 포함)입니다. |
 | **출근 방식 — 고정** | `출근`과 `퇴근` 시각을 직접 정합니다(예: 08:30 ~ 17:30). 컴퓨터를 언제 켰는지는 보지 않습니다. |
 | **점심** | 켜면 점심 전에는 "점심까지", 점심 중에는 "점심 끝까지", 그 뒤에는 "퇴근까지" 남은 시간을 보여 줍니다(예: 11:30 ~ 13:00). |
 | **알림** | 점심 시작, 퇴근 10분 전, 퇴근 정각을 각각 켜고 끌 수 있습니다. |
@@ -134,7 +134,7 @@ xattr -dr com.apple.quarantine /Applications/Kaltoe.app && open /Applications/Ka
 ## 자주 묻는 것
 
 **출근 시각이 실제와 다르게 잡혔어요.**
-유동 모드는 "지정 시각 이후 처음 잠금을 푼 시각"을 봅니다. 메뉴의 `오늘 출근 다시 감지`를 눌러 보세요. 계속 안 맞으면 `출근 인정 시작` 시각을 조정하거나 고정 모드를 쓰세요.
+유동 모드는 "그날 처음 잠금을 푼 시각"을 보고, 지정 시각보다 이르면 지정 시각으로 칩니다. 메뉴의 `오늘 출근 다시 감지`를 눌러 보세요. 계속 안 맞으면 `출근 인정 시작` 시각을 조정하거나 고정 모드를 쓰세요.
 
 **앱을 늦게 켰는데도 출근 시각이 맞게 나와요.**
 앱이 꺼져 있던 시간은 운영체제의 깨우기·로그온 기록에서 찾아 채웁니다.

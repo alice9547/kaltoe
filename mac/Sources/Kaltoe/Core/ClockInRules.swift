@@ -14,16 +14,24 @@ enum ClockInRules {
         earliestStart.date(on: date, calendar: calendar)
     }
 
-    /// 규칙 2·3·4: 지금 출근으로 기록할 시각. 기록하면 안 되는 상황이면 nil.
+    /// 규칙 2·4: 오늘 처음 쓰기 시작한 시각(첫 사용 시각) 갱신.
+    /// - 이미 오늘 첫 사용 시각이 있으면 그대로 (잠갔다 다시 풀어도 바뀌지 않는다).
+    /// - 없으면 화면이 잠기지 않았을 때만 정한다: 활성화 시각(오늘 0시 이전이면 0시, 미래면 지금).
+    static func firstUse(current: Date?, activation: Date, isLocked: Bool, now: Date, calendar: Calendar) -> Date? {
+        if let current, calendar.isDate(current, inSameDayAs: now) { return current }
+        guard !isLocked else { return nil }
+        return max(calendar.startOfDay(for: now), min(activation, now))
+    }
+
+    /// 규칙 2·3: 지금 출근으로 기록할 시각. 기록하면 안 되는 상황이면 nil.
     /// - 현재 시각 < 오늘 earliestStart → nil (규칙 3)
-    /// - 화면 잠금 중 → nil (규칙 4)
-    /// - 그 외 → max(오늘 earliestStart, 활성화 시각) (규칙 2)
-    static func decide(now: Date, activation: Date, isLocked: Bool,
-                       earliestStart: TimeOfDay, calendar: Calendar) -> Date? {
+    /// - 오늘 아직 쓰기 시작하지 않음(첫 사용 시각 없음) → nil
+    /// - 그 외 → max(오늘 earliestStart, 첫 사용 시각). earliestStart 전에 한 번 풀었으면
+    ///   earliestStart 순간에 잠겨 있어도 earliestStart 로 기록한다.
+    static func decide(now: Date, firstUse: Date?, earliestStart: TimeOfDay, calendar: Calendar) -> Date? {
         let nine = earliestClockIn(on: now, earliestStart: earliestStart, calendar: calendar)
-        guard now >= nine, !isLocked else { return nil }
-        // 활성화 시각이 미래일 수는 없다(시계 보정 등 방어).
-        return max(nine, min(activation, now))
+        guard now >= nine, let firstUse, calendar.isDate(firstUse, inSameDayAs: now) else { return nil }
+        return max(nine, min(firstUse, now))
     }
 
     /// 규칙 5: 저장된 기록이 "오늘" 것일 때만 유효. 전날 기록은 무시한다.

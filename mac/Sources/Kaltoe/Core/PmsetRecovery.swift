@@ -40,11 +40,13 @@ enum PmsetLogParser {
 
 enum PmsetRecovery {
     /// 복구 시각 결정 (순수 함수).
-    /// 후보 = 오늘 9시 ~ 지금 사이의 FullWake 와 부팅 시각. 가장 이른 것, 없으면 오늘 9시.
-    static func clockIn(fromLog log: String, boot: Date?, nineAM: Date, now: Date) -> Date {
-        var candidates = PmsetLogParser.fullWakeTimes(in: log).filter { $0 >= nineAM && $0 <= now }
-        if let boot, boot >= nineAM, boot <= now { candidates.append(boot) }
-        return candidates.min() ?? nineAM
+    /// 후보 = 오늘 0시 ~ 지금 사이의 FullWake 와 부팅 시각. 가장 이른 것을 9시(earliestStart)로 올려 맞춘다
+    /// (9시 전에 켜고 계속 썼으면 9시 출근 — 평소 감지 규칙 2와 같다). 후보가 없으면 오늘 9시.
+    static func clockIn(fromLog log: String, boot: Date?, nineAM: Date, now: Date, calendar: Calendar) -> Date {
+        let dayStart = calendar.startOfDay(for: nineAM)
+        var candidates = PmsetLogParser.fullWakeTimes(in: log).filter { $0 >= dayStart && $0 <= now }
+        if let boot, boot >= dayStart, boot <= now { candidates.append(boot) }
+        return max(nineAM, candidates.min() ?? nineAM)
     }
 
     static let timeout: TimeInterval = 10
@@ -55,7 +57,7 @@ enum PmsetRecovery {
         DispatchQueue.global(qos: .utility).async {
             let log = readPmsetLog(timeout: timeout)
             let result = log.map {
-                clockIn(fromLog: $0, boot: SystemInfo.bootTime(), nineAM: nineAM, now: now)
+                clockIn(fromLog: $0, boot: SystemInfo.bootTime(), nineAM: nineAM, now: now, calendar: .current)
             }
             DispatchQueue.main.async { completion(result) }
         }
