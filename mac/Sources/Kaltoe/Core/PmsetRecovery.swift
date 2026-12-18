@@ -1,4 +1,4 @@
-// 사후 복구 — `pmset -g log` 에서 "사용자가 깨운" 첫 시각을 찾는다.
+// 사후 복구 — 통합 로그의 잠금 해제 기록(없으면 `pmset -g log` 의 "사용자가 깨운" 시각)에서 오늘 첫 시각을 찾는다.
 import Foundation
 
 enum PmsetLogParser {
@@ -38,40 +38,96 @@ enum PmsetLogParser {
     }
 }
 
+/// 통합 로그(`log show`)의 잠금 해제 줄에서 시각을 뽑는다.
+/// 실제 형식 (`--style compact`, 시각은 로컬, 시간대 표기 없음):
+///   `2026-12-18 09:18:09.715 Df loginwindow[410:1204] [com.apple.loginwindow.logging:Standard] -[LWScreenLock sendScreenUnlockedNotification] |      sendNotificationOf kScreenIsUnlocked`
+/// 잠금을 한 번 풀 때 같은 시각 줄이 여러 개 나올 수 있다(중복은 그대로 둬도 min 에는 영향 없음).
+enum UnlockLogParser {
+    static let marker = "sendScreenUnlockedNotification"
+
+    static func unlockTimes(in log: String, timeZone: TimeZone = .current) -> [Date] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        var result: [Date] = []
+        log.enumerateLines { line, _ in
+            guard line.utf8.count > 23, line.hasPrefix("20"), line.contains(marker) else { return }
+            if let date = formatter.date(from: String(line.prefix(23))) { result.append(date) }
+        }
+        return result
+    }
+}
+
 enum PmsetRecovery {
     /// 복구 시각 결정 (순수 함수).
-    /// 후보 = 오늘 0시 ~ 지금 사이의 FullWake 와 부팅 시각. 가장 이른 것을 9시(earliestStart)로 올려 맞춘다
-    /// (9시 전에 켜고 계속 썼으면 9시 출근 — 평소 감지 규칙 2와 같다). 후보가 없으면 오늘 9시.
-    static func clockIn(fromLog log: String, boot: Date?, nineAM: Date, now: Date, calendar: Calendar) -> Date {
+    /// 오늘 부팅했으면 부팅 시각은 항상 후보다 — 부팅 뒤 로그인은 잠금 해제 기록에 남지 않는다.
+    /// 1순위: 오늘 0시 ~ 지금 사이의 실제 잠금 해제 시각(통합 로그)이 있으면 그것과 부팅 시각 중 가장 이른 것.
+    /// 2순위(잠금 해제 기록을 못 읽었거나 없음): FullWake 와 부팅 시각 중 가장 이른 것.
+    /// 고른 시각을 earliestStart 로 올려 맞춘다(그 전에 풀었으면 earliestStart). 후보가 없으면 earliestStart.
+    static func clockIn(unlockLog: String? = nil, fromLog log: String, boot: Date?, nineAM: Date, now: Date,
+                        calendar: Calendar) -> Date {
         let dayStart = calendar.startOfDay(for: nineAM)
-        var candidates = PmsetLogParser.fullWakeTimes(in: log).filter { $0 >= dayStart && $0 <= now }
-        if let boot, boot >= dayStart, boot <= now { candidates.append(boot) }
+        func today(_ d: Date) -> Bool { d >= dayStart && d <= now }
+        let bootToday = boot.flatMap { today($0) ? $0 : nil }
+        if let unlockLog,
+           let first = UnlockLogParser.unlockTimes(in: unlockLog, timeZone: calendar.timeZone).filter(today).min() {
+            return max(nineAM, min(first, bootToday ?? first))
+        }
+        var candidates = PmsetLogParser.fullWakeTimes(in: log).filter(today)
+        if let bootToday { candidates.append(bootToday) }
         return max(nineAM, candidates.min() ?? nineAM)
     }
 
+    /// `pmset -g log` 제한 시간.
     static let timeout: TimeInterval = 10
+    /// `log show` 는 하루치를 훑느라 15~20초 걸린다.
+    static let unlockLogTimeout: TimeInterval = 60
 
-    /// 실제 실행: 백그라운드 큐에서 `pmset -g log` 를 한 번 돌리고 메인 스레드로 결과를 돌려준다.
-    /// 실행 실패·타임아웃(10초)이면 nil.
+    /// 실제 실행: 백그라운드에서 잠금 해제 로그와 `pmset -g log` 를 함께 읽고 메인 스레드로 결과를 돌려준다.
+    /// 둘 다 실패하면 nil. 잠금 해제 로그만 실패하면 pmset 기록으로 정한다.
     static func runLive(nineAM: Date, now: Date, completion: @escaping (Date?) -> Void) {
+        let calendar = Calendar.current
+        let group = DispatchGroup()
+        var unlockLog: String?
+        var pmsetLog: String?
+        group.enter()
         DispatchQueue.global(qos: .utility).async {
-            let log = readPmsetLog(timeout: timeout)
-            let result = log.map {
-                clockIn(fromLog: $0, boot: SystemInfo.bootTime(), nineAM: nineAM, now: now, calendar: .current)
-            }
-            DispatchQueue.main.async { completion(result) }
+            unlockLog = readUnlockLog(since: calendar.startOfDay(for: nineAM))
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            pmsetLog = run("/usr/bin/pmset", ["-g", "log"], timeout: timeout)
+            group.leave()
+        }
+        group.notify(queue: .main) {
+            guard unlockLog != nil || pmsetLog != nil else { return completion(nil) }
+            completion(clockIn(unlockLog: unlockLog, fromLog: pmsetLog ?? "", boot: SystemInfo.bootTime(),
+                               nineAM: nineAM, now: now, calendar: calendar))
         }
     }
 
-    private static func readPmsetLog(timeout: TimeInterval) -> String? {
+    private static func readUnlockLog(since start: Date) -> String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return run("/usr/bin/log", [
+            "show", "--start", formatter.string(from: start), "--style", "compact",
+            "--predicate", "process == \"loginwindow\" AND eventMessage CONTAINS \"\(UnlockLogParser.marker)\"",
+        ], timeout: unlockLogTimeout)
+    }
+
+    /// 프로그램을 한 번 실행해 표준 출력을 돌려준다. 실행 실패·종료 코드 0 아님·제한 시간 초과면 nil.
+    private static func run(_ path: String, _ arguments: [String], timeout: TimeInterval) -> String? {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        process.arguments = ["-g", "log"]
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch {
-            NSLog("Kaltoe: pmset 실행 실패: \(error)")
+            NSLog("Kaltoe: \(path) 실행 실패: \(error)")
             return nil
         }
 
@@ -84,17 +140,17 @@ enum PmsetRecovery {
                 process.terminate()
             }
         }
-        // 파이프가 가득 차 pmset 이 멈추지 않도록 끝까지 읽는다 (terminate 되면 EOF).
+        // 파이프가 가득 차 멈추지 않도록 끝까지 읽는다 (terminate 되면 EOF).
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
         lock.lock(); defer { lock.unlock() }
         if timedOut {
-            NSLog("Kaltoe: pmset -g log 타임아웃(\(Int(timeout))초)")
+            NSLog("Kaltoe: \(path) 타임아웃(\(Int(timeout))초)")
             return nil
         }
         guard process.terminationStatus == 0 else {
-            NSLog("Kaltoe: pmset 종료 코드 \(process.terminationStatus)")
+            NSLog("Kaltoe: \(path) 종료 코드 \(process.terminationStatus)")
             return nil
         }
         return String(decoding: data, as: UTF8.self)

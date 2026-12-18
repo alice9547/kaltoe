@@ -107,4 +107,61 @@ final class PmsetRecoveryTests: XCTestCase {
         XCTAssertEqual(PmsetRecovery.clockIn(fromLog: log, boot: TestCalendar.date(7, 0), nineAM: nine, now: TestCalendar.date(11, 0), calendar: cal),
                        nine, "7시에 켜서 계속 썼으면 9시 출근")
     }
+
+    // 잠금 해제 로그 (1순위)
+
+    private func unlockLine(_ hms: String, day: String = "2026-11-23") -> String {
+        "\(day) \(hms).715 Df loginwindow[410:1204] [com.apple.loginwindow.logging:Standard] -[LWScreenLock sendScreenUnlockedNotification] |      sendNotificationOf kScreenIsUnlocked"
+    }
+
+    func testUnlockParser_readsLocalTimes_ignoresOtherLines() {
+        let log = """
+        Timestamp               Ty Process[PID:TID]
+        \(unlockLine("08:12:30"))
+        \(unlockLine("08:12:30"))
+        2026-11-23 08:12:30.700 Df loginwindow[410:1204] [com.apple.loginwindow.logging:Standard] -[LWScreenLock setScreenIsLocked:]_block_invoke | enter, setting to 0
+        \(unlockLine("11:05:00"))
+        """
+        let times = UnlockLogParser.unlockTimes(in: log, timeZone: cal.timeZone)
+        XCTAssertEqual(times.count, 3)
+        XCTAssertEqual(times.min()!.timeIntervalSince(TestCalendar.date(8, 12, 30)), 0.715, accuracy: 0.001)
+    }
+
+    func testRecovery_unlockLogWins_overLaterWake() {
+        // 밤새 안 잠들어 8시대 깨어남 기록은 없고 11:05 깨어남만 있는 맥 — 실제 잠금 해제 8:12 → 09:00
+        let unlocks = [unlockLine("08:12:30"), unlockLine("11:05:00")].joined(separator: "\n")
+        let wake = "2026-11-23 11:05:00 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
+        XCTAssertEqual(PmsetRecovery.clockIn(unlockLog: unlocks, fromLog: wake, boot: nil, nineAM: nine,
+                                             now: TestCalendar.date(15, 0), calendar: cal), nine)
+    }
+
+    func testRecovery_unlockAfterNine_isClockIn_evenIfEarlierWakeWithoutUnlock() {
+        // 6시 깨어남(아무도 안 풂) 은 무시되고 첫 잠금 해제 10:00
+        let wake = "2026-11-23 06:00:00 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
+        let t = PmsetRecovery.clockIn(unlockLog: unlockLine("10:00:00"), fromLog: wake, boot: nil, nineAM: nine,
+                                      now: TestCalendar.date(15, 0), calendar: cal)
+        XCTAssertEqual(t.timeIntervalSince(TestCalendar.date(10, 0)), 0.715, accuracy: 0.001)
+    }
+
+    func testRecovery_unlockLogEmptyOrYesterdayOnly_fallsBackToPmset() {
+        let wake = "2026-11-23 09:40:00 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
+        XCTAssertEqual(PmsetRecovery.clockIn(unlockLog: "Timestamp\n", fromLog: wake, boot: nil, nineAM: nine,
+                                             now: TestCalendar.date(11, 0), calendar: cal), TestCalendar.date(9, 40))
+        XCTAssertEqual(PmsetRecovery.clockIn(unlockLog: unlockLine("23:00:00", day: "2026-11-22"), fromLog: wake, boot: nil,
+                                             nineAM: nine, now: TestCalendar.date(11, 0), calendar: cal), TestCalendar.date(9, 40))
+    }
+
+    func testRecovery_bootedThisMorning_bootCountsEvenWhenUnlockLogExists() {
+        // 실제 사례(2026-12-18): 8:42 부팅·로그인 → 잠자기 → 11:04 깨움·잠금 해제. 기준 10:00 → 10:00
+        let ten = TestCalendar.date(10, 0)
+        let wake = "2026-11-23 11:04:38 +0900 Wake \tDarkWake to FullWake from Deep Idle [CDNVA] : due to HID Activity"
+        let t = PmsetRecovery.clockIn(unlockLog: unlockLine("11:04:43"), fromLog: wake, boot: TestCalendar.date(8, 42, 33),
+                                      nineAM: ten, now: TestCalendar.date(17, 0), calendar: cal)
+        XCTAssertEqual(t, ten)
+        // 부팅이 어제면 후보가 아니다 → 첫 잠금 해제
+        let t2 = PmsetRecovery.clockIn(unlockLog: unlockLine("11:04:43"), fromLog: wake,
+                                       boot: TestCalendar.date(8, 42, 33, day: 22),
+                                       nineAM: ten, now: TestCalendar.date(17, 0), calendar: cal)
+        XCTAssertEqual(t2.timeIntervalSince(TestCalendar.date(11, 4, 43)), 0.715, accuracy: 0.001)
+    }
 }
