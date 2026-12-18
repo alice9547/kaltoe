@@ -76,6 +76,8 @@ public class TextTests
     {
         var st = Flex(earliestH: 7);
         Assert.Equal("# waiting for first unlock after 07:00...", Plain(Snap(st, null, At(6, 0)), st)[2]);
+        var off = st with { Flexible = st.Flexible with { EarliestStartEnabled = false } };
+        Assert.Equal("# waiting for first unlock...", Plain(Snap(off, null, At(6, 0)), off)[2]);
     }
 
     [Fact]

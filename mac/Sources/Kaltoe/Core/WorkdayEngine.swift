@@ -108,13 +108,14 @@ final class WorkdayEngine {
     /// 유동 모드: 오늘 기록을 읽고, 없고 earliestStart 이후면 사후 복구를 시작한다.
     private func loadRecordAndMaybeRecover(now: Date) {
         detectedClockIn = ClockInRules.validRecord(storage.load(for: now), now: now, calendar: env.calendar)
+        seedFirstUse(from: detectedClockIn, now: now)
         if detectedClockIn == nil, now >= earliestStartToday(now) {
             startRecovery(now: now)
         }
     }
 
     private func earliestStartToday(_ now: Date) -> Date {
-        ClockInRules.earliestClockIn(on: now, earliestStart: settings.earliestStart, calendar: env.calendar)
+        ClockInRules.earliestClockIn(on: now, earliestStart: settings.effectiveEarliestStart, calendar: env.calendar)
     }
 
     // MARK: - 설정 변경
@@ -133,6 +134,12 @@ final class WorkdayEngine {
             case .flexible:
                 loadRecordAndMaybeRecover(now: now)
             }
+        } else if new.mode == .flexible, old.effectiveEarliestStart != new.effectiveEarliestStart, let current = detectedClockIn {
+            // 출근 인정 시작(시각·적용 여부)이 바뀌면 오늘 출근을 새 기준으로 다시 계산한다: max(새 기준, 첫 사용 시각).
+            // 새 기준이 아직 안 왔으면 기록을 지우고 기다렸다가 그 시각에 기록한다.
+            seedFirstUse(from: current, now: now)
+            storage.remove(for: now)
+            detectedClockIn = nil
         }
         if new.mode == .flexible { evaluate(now: now) }   // earliestStart 가 바뀌었을 수 있다
         refreshNotifications(now: now)
@@ -197,6 +204,17 @@ final class WorkdayEngine {
         publish(now: now)
     }
 
+    /// 출근 기록은 항상 첫 사용 시각 이후다(기록 = max(기준, 첫 사용)). 앱을 다시 켜면 첫 사용 시각이
+    /// 실행 시각으로 늦게 잡히므로, 기록이 있으면 그 값으로 첫 사용 시각을 당겨 둔다.
+    private func seedFirstUse(from record: Date?, now: Date) {
+        guard let record, env.calendar.isDate(record, inSameDayAs: now) else { return }
+        if let f = firstUse, env.calendar.isDate(f, inSameDayAs: now) {
+            firstUse = min(f, record)
+        } else {
+            firstUse = record
+        }
+    }
+
     private func updateFirstUse(now: Date) {
         firstUse = ClockInRules.firstUse(current: firstUse, activation: activation, isLocked: isLocked,
                                          now: now, calendar: env.calendar)
@@ -211,6 +229,7 @@ final class WorkdayEngine {
         dayKey = key
         detectedClockIn = settings.mode == .flexible
             ? ClockInRules.validRecord(storage.load(for: now), now: now, calendar: env.calendar) : nil
+        seedFirstUse(from: detectedClockIn, now: now)
         recoveryPendingForDay = nil   // 진행 중이던 복구는 지난 날 것 — 결과가 와도 버린다.
         storage.purge(now: now)
         refreshNotifications(now: now)   // 고정 모드는 새 날 알림을 여기서 예약
@@ -220,7 +239,7 @@ final class WorkdayEngine {
     private func evaluate(now: Date) {
         guard settings.mode == .flexible, detectedClockIn == nil, recoveryPendingForDay == nil else { return }
         if let t = ClockInRules.decide(now: now, firstUse: firstUse,
-                                       earliestStart: settings.earliestStart, calendar: env.calendar) {
+                                       earliestStart: settings.effectiveEarliestStart, calendar: env.calendar) {
             record(t, now: now)
         }
     }
@@ -230,9 +249,11 @@ final class WorkdayEngine {
         guard detectedClockIn == nil else { return }
         guard storage.saveIfAbsent(t) else {
             detectedClockIn = storage.load(for: t)   // 다른 경로로 이미 저장됨 — 그 값을 따른다.
+            seedFirstUse(from: detectedClockIn, now: now)
             return
         }
         detectedClockIn = t
+        seedFirstUse(from: t, now: now)
         refreshNotifications(now: now)
     }
 

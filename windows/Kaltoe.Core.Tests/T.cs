@@ -9,9 +9,9 @@ internal static class T
     public static DateTime At(int h, int m, int s = 0) => Day.AddHours(h).AddMinutes(m).AddSeconds(s);
     public static TimeOnly Tm(int h, int m) => new(h, m);
 
-    public static AppSettings Flex(int earliestH = 9, int minutes = 540) => AppSettings.Default with
+    public static AppSettings Flex(int earliestH = 9, int minutes = 540, int earliestM = 0) => AppSettings.Default with
     {
-        Flexible = new FlexibleSettings { EarliestStart = Tm(earliestH, 0), WorkMinutes = minutes },
+        Flexible = new FlexibleSettings { EarliestStart = Tm(earliestH, earliestM), WorkMinutes = minutes },
     };
 
     public static AppSettings Fixed(int sh = 8, int sm = 30, int eh = 17, int em = 30) => AppSettings.Default with

@@ -50,6 +50,8 @@ enum PayRateUnit: String, Equatable {
 struct WorkSettings: Equatable {
     var mode: WorkMode = .flexible
     var earliestStart = TimeOfDay(9, 0)
+    /// 출근 인정 시작 적용 여부. 끄면 기준 없이 그날 처음 잠금을 푼 시각이 그대로 출근이다.
+    var earliestStartEnabled = true
     var workMinutes = 540
     var fixedStart = TimeOfDay(8, 30)
     var fixedEnd = TimeOfDay(17, 30)
@@ -81,6 +83,9 @@ struct WorkSettings: Equatable {
     static let defaultHourlyRate = 10320
     static let workMinutesRange = 60...960
     static let `default` = WorkSettings()
+
+    /// 판정에 쓰는 기준 시각. 적용을 끄면 0시(= 기준 없음: max(0시, 첫 사용) = 첫 사용).
+    var effectiveEarliestStart: TimeOfDay { earliestStartEnabled ? earliestStart : TimeOfDay(0, 0) }
 }
 
 /// 저장하지 않는 잘못된 값. `message` 는 설정 화면에 빨간 글씨로 보인다.
@@ -150,6 +155,7 @@ enum SettingsKey {
     static let prefix = "settings."
     static let mode = prefix + "mode"
     static let earliestStart = prefix + "flexible.earliestStart"
+    static let earliestStartEnabled = prefix + "flexible.earliestStartEnabled"
     static let workMinutes = prefix + "flexible.workMinutes"
     static let fixedStart = prefix + "fixed.start"
     static let fixedEnd = prefix + "fixed.end"
@@ -202,6 +208,7 @@ final class SettingsStore: ObservableObject {
         }
         s.mode = d.string(forKey: SettingsKey.mode).flatMap(WorkMode.init(rawValue:)) ?? s.mode
         s.earliestStart = time(SettingsKey.earliestStart, s.earliestStart)
+        s.earliestStartEnabled = flag(SettingsKey.earliestStartEnabled, s.earliestStartEnabled)
         if let m = d.object(forKey: SettingsKey.workMinutes) as? Int { s.workMinutes = m }
         s.fixedStart = time(SettingsKey.fixedStart, s.fixedStart)
         s.fixedEnd = time(SettingsKey.fixedEnd, s.fixedEnd)
@@ -240,6 +247,7 @@ final class SettingsStore: ObservableObject {
     static func save(_ s: WorkSettings, to d: UserDefaults) {
         d.set(s.mode.rawValue, forKey: SettingsKey.mode)
         d.set(s.earliestStart.string, forKey: SettingsKey.earliestStart)
+        d.set(s.earliestStartEnabled, forKey: SettingsKey.earliestStartEnabled)
         d.set(s.workMinutes, forKey: SettingsKey.workMinutes)
         d.set(s.fixedStart.string, forKey: SettingsKey.fixedStart)
         d.set(s.fixedEnd.string, forKey: SettingsKey.fixedEnd)

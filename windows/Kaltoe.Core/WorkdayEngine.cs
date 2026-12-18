@@ -48,6 +48,7 @@ public sealed class WorkdayEngine
         _dayKey = DayKey.Of(now);
         UpdateFirstUse(now);
         if (_state.Purge(now)) StateChanged?.Invoke();
+        SeedFirstUse(_state.GetClockIn(DayKey.Of(now)), now);
         if (NeedsRecovery(now)) StartRecovery(now);
     }
 
@@ -88,6 +89,15 @@ public sealed class WorkdayEngine
         var previous = _settings;
         _settings = settings;
         SyncDay(now);
+        // 출근 인정 시작(시각·적용 여부)이 바뀌면 오늘 출근을 새 기준으로 다시 계산한다: max(새 기준, 첫 사용 시각).
+        // 새 기준이 아직 안 왔으면 기록을 지우고 기다렸다가 그 시각에 기록한다.
+        if (previous.Mode == WorkMode.Flexible && settings.Mode == WorkMode.Flexible
+            && ClockInRules.EffectiveEarliestStart(previous.Flexible) != ClockInRules.EffectiveEarliestStart(settings.Flexible)
+            && _state.GetClockIn(DayKey.Of(now)) is { } current)
+        {
+            SeedFirstUse(current, now);
+            if (_state.RemoveClockIn(DayKey.Of(now))) StateChanged?.Invoke();
+        }
         // 고정 → 유동으로 바뀌었고 오늘 기록이 없으면 사후 복구로 출근을 찾는다.
         if (previous.Mode != WorkMode.Flexible && NeedsRecovery(now)) StartRecovery(now);
         else Evaluate(now);
@@ -137,7 +147,7 @@ public sealed class WorkdayEngine
            && _state.GetClockIn(DayKey.Of(now)) is null
            && now >= EarliestToday(now);
 
-    private DateTime EarliestToday(DateTime now) => now.Date + _settings.Flexible.EarliestStart.ToTimeSpan();
+    private DateTime EarliestToday(DateTime now) => now.Date + ClockInRules.EffectiveEarliestStart(_settings.Flexible).ToTimeSpan();
 
     private void StartRecovery(DateTime now)
     {
@@ -157,6 +167,14 @@ public sealed class WorkdayEngine
         if (_state.Purge(now)) StateChanged?.Invoke();
     }
 
+    /// 출근 기록은 항상 첫 사용 시각 이후다(기록 = max(기준, 첫 사용)). 앱을 다시 켜면 첫 사용 시각이
+    /// 실행 시각으로 늦게 잡히므로, 기록이 있으면 그 값으로 첫 사용 시각을 당겨 둔다.
+    private void SeedFirstUse(DateTime? record, DateTime now)
+    {
+        if (record is not { } r || r.Date != now.Date) return;
+        _firstUse = _firstUse is { } f && f.Date == now.Date && f < r ? f : r;
+    }
+
     private void UpdateFirstUse(DateTime now)
         => _firstUse = ClockInRules.FirstUse(_firstUse, _activation, _locked, now);
 
@@ -166,7 +184,7 @@ public sealed class WorkdayEngine
         UpdateFirstUse(now);
         if (_settings.Mode != WorkMode.Flexible || _pendingToken is not null) return;
         if (_state.GetClockIn(DayKey.Of(now)) is not null) return;
-        if (ClockInRules.Decide(now, _firstUse, _settings.Flexible.EarliestStart) is { } t)
+        if (ClockInRules.Decide(now, _firstUse, ClockInRules.EffectiveEarliestStart(_settings.Flexible)) is { } t)
             Record(t, now);
     }
 
@@ -174,5 +192,6 @@ public sealed class WorkdayEngine
     private void Record(DateTime t, DateTime now)
     {
         if (_state.TrySetClockIn(DayKey.Of(now), t)) StateChanged?.Invoke();
+        SeedFirstUse(_state.GetClockIn(DayKey.Of(now)), now);
     }
 }

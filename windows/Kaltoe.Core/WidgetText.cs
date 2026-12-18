@@ -86,7 +86,9 @@ public static class WidgetText
             case WorkPhase.Waiting:
                 var last = s.Target is { } target
                     ? $"# 출근 {Clock(target)} 까지 {RemainingShort(s.Remaining)}"
-                    : $"# waiting for first unlock after {TimeText.Format(settings.Flexible.EarliestStart)}...";
+                    : settings.Flexible.EarliestStartEnabled
+                        ? $"# waiting for first unlock after {TimeText.Format(settings.Flexible.EarliestStart)}..."
+                        : "# waiting for first unlock...";
                 return new[] { Cmd("whoami"), Out("아직 출근 전인 사람"), Out(last, LineStyle.Comment) };
 
             case WorkPhase.BeforeLunch:

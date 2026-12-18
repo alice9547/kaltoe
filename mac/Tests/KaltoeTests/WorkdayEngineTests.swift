@@ -356,6 +356,66 @@ final class WorkdayEngineTests: XCTestCase {
         _ = e
     }
 
+    func testFlexible_earliestStartRaisedAfterRecord_recalculates() {
+        // 9:18 출근 기록 뒤 기준을 10:00 으로 → 지금(16:40)은 10시 이후라 곧바로 10:00
+        locked = true
+        let e = makeEngine(); e.bootstrap()
+        at(9, 18); locked = false; e.noteScreenUnlocked()
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 18))
+        at(16, 40)
+        change { $0.earliestStart = TimeOfDay(10, 0) }
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(10, 0))
+        XCTAssertEqual(store.snapshot.clockOut, TestCalendar.date(19, 0))
+        // 다시 9:00 으로 내리면 첫 사용 시각 9:18 로 돌아온다
+        change { $0.earliestStart = TimeOfDay(9, 0) }
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 18))
+        // 아직 안 온 시각(17:00)으로 올리면 기다렸다가 17:00 에 기록
+        change { $0.earliestStart = TimeOfDay(17, 0) }
+        XCTAssertNil(store.snapshot.clockIn)
+        XCTAssertEqual(store.snapshot.phase, .waiting)
+        at(17, 0); e.tick()
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(17, 0))
+    }
+
+    func testFlexible_earliestStartChange_afterRestart_usesRecordNotLaunchTime() {
+        // 9:18 기록 → 16:30 앱 재시작(업데이트) → 기준 9:30 으로: 재시작 시각이 아니라 9:30
+        locked = true
+        let e = makeEngine(); e.bootstrap()
+        at(9, 18); locked = false; e.noteScreenUnlocked()
+        _ = e
+        at(16, 30)
+        let relaunched = makeEngine(); relaunched.bootstrap()
+        change { $0.earliestStart = TimeOfDay(9, 30) }
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 30))
+        change { $0.earliestStart = TimeOfDay(8, 0) }
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 18))
+        _ = relaunched
+    }
+
+    func testEarliestStartDisabled_firstUnlockIsClockInAsIs() {
+        change { $0.earliestStartEnabled = false }
+        locked = true
+        at(7, 0)
+        let e = makeEngine(); e.bootstrap()
+        XCTAssertEqual(recoveryCalls, 1, "기준이 0시라 실행 즉시 복구")
+        e.finishRecovery(day: "2026-11-23", generation: 1, earliest: TestCalendar.date(0, 0), result: TestCalendar.date(7, 30))
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(7, 30))
+    }
+
+    func testEarliestStartDisabled_liveUnlockBeforeNine_recordsThen() {
+        locked = true
+        at(7, 0)
+        let e = makeEngine(); e.bootstrap()                 // 적용 켜짐(9시) 상태로 시작 → 복구 없음
+        change { $0.earliestStartEnabled = false }
+        XCTAssertEqual(recoveryCalls, 0)
+        at(8, 10); locked = false; e.noteScreenUnlocked()
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(8, 10), "기준 없이 처음 푼 시각 그대로")
+        // 다시 켜면 9시 기준으로 재계산
+        at(10, 0)
+        change { $0.earliestStartEnabled = true }
+        XCTAssertEqual(store.snapshot.clockIn, TestCalendar.date(9, 0))
+    }
+
     // MARK: 모드 전환
 
     func testSwitchFlexibleToFixed_andBack_keepsDetectedRecord() {

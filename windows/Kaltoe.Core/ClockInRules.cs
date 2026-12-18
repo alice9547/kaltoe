@@ -3,6 +3,9 @@ namespace Kaltoe.Core;
 
 public static class ClockInRules
 {
+    /// 판정에 쓰는 기준 시각. 적용을 끄면 0시(= 기준 없음: max(0시, 첫 사용) = 첫 사용).
+    public static TimeOnly EffectiveEarliestStart(FlexibleSettings f) => f.EarliestStartEnabled ? f.EarliestStart : TimeOnly.MinValue;
+
     /// 규칙 2: 오늘 처음 쓰기 시작한 시각(첫 사용 시각) 갱신.
     /// - 이미 오늘 첫 사용 시각이 있으면 그대로 (잠갔다 다시 풀어도 바뀌지 않는다).
     /// - 없으면 화면이 잠기지 않았을 때만 정한다: 활성화 시각(오늘 0시 이전이면 0시, 미래면 지금).

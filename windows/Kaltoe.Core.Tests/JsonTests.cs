@@ -18,11 +18,20 @@ public class JsonTests
     }
 
     [Fact]
+    public void AppFile_OldFileWithoutEarliestStartEnabled_DefaultsToOn()
+    {
+        var back = AppFile.Parse("{\"settings\":{\"flexible\":{\"earliestStart\":\"08:30\",\"workMinutes\":540}}}");
+        Assert.True(back.Settings.Flexible.EarliestStartEnabled);
+        Assert.Equal(new TimeOnly(8, 30), back.Settings.Flexible.EarliestStart);
+    }
+
+    [Fact]
     public void AppFile_WritesSpecKeysAndHhmm()
     {
         var json = new AppFile().ToJson();
         Assert.Contains("\"mode\": \"flexible\"", json);
         Assert.Contains("\"earliestStart\": \"09:00\"", json);
+        Assert.Contains("\"earliestStartEnabled\": true", json);
         Assert.Contains("\"workMinutes\": 540", json);
         Assert.Contains("\"fontSize\": 12", json);
     }

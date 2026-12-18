@@ -52,7 +52,8 @@ struct SettingsView: View {
 
                 switch draft.mode {
                 case .flexible:
-                    row("출근 인정 시작") { TimePicker(time: $draft.earliestStart) }
+                    Toggle("출근 인정 시각 적용 (이보다 일찍 풀면 이 시각으로)", isOn: $draft.earliestStartEnabled)
+                    row("출근 인정 시작") { TimePicker(time: $draft.earliestStart) }.disabled(!draft.earliestStartEnabled)
                     row("근무 시간") {
                         Stepper(value: hours, in: 0...16) { Text("\(draft.workMinutes / 60)시간").monospacedDigit() }
                         Stepper(value: minutes, in: 0...59) { Text("\(draft.workMinutes % 60)분").monospacedDigit() }

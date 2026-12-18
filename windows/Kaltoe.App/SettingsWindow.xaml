@@ -37,6 +37,7 @@
             <StackPanel>
                 <RadioButton x:Name="RbFlexible" Content="유동 (처음 켠 시각)" GroupName="Mode" Margin="0,0,0,2" />
                 <StackPanel x:Name="FlexiblePanel" Margin="22,0,0,4">
+                    <CheckBox x:Name="CbEarliestOn" Content="출근 인정 시각 적용 (이보다 일찍 풀면 이 시각으로)" Margin="0,0,0,2" />
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                         <TextBlock Style="{StaticResource Label}" Text="출근 인정 시작" Width="90" />
                         <TextBox x:Name="TbEarliest" Margin="0" />

@@ -7,6 +7,8 @@ public enum WorkMode { Flexible, Fixed }
 public sealed record FlexibleSettings
 {
     public TimeOnly EarliestStart { get; init; } = new(9, 0);
+    /// 출근 인정 시작 적용 여부. 끄면 기준 없이 그날 처음 잠금을 푼 시각이 그대로 출근이다.
+    public bool EarliestStartEnabled { get; init; } = true;
     public int WorkMinutes { get; init; } = 540;
 }
 

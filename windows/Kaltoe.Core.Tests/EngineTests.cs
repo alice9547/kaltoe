@@ -100,6 +100,61 @@ public class EngineTests
     }
 
     [Fact]
+    public void EarliestStartChangedAfterRecord_Recalculates()
+    {
+        var h = new Harness();
+        h.Engine.Start(At(8, 0), isLocked: true);
+        h.Engine.NoteUnlocked(At(9, 18));
+        Assert.Equal(At(9, 18), h.Record(Day));
+        h.Engine.UpdateSettings(Flex(10), At(16, 40));
+        Assert.Equal(At(10, 0), h.Record(Day));
+        h.Engine.UpdateSettings(Flex(9), At(16, 41));
+        Assert.Equal(At(9, 18), h.Record(Day));
+        h.Engine.UpdateSettings(Flex(17), At(16, 42));
+        Assert.Null(h.Record(Day));
+        h.Engine.Tick(At(17, 0));
+        Assert.Equal(At(17, 0), h.Record(Day));
+    }
+
+    [Fact]
+    public void EarliestStartChanged_AfterRestart_UsesRecordNotLaunchTime()
+    {
+        var h = new Harness();
+        h.State.TrySetClockIn(DayKey.Of(Day), At(9, 18));
+        h.Engine.Start(At(16, 30));   // 재시작(업데이트) — 실행 시각 16:30
+        h.Engine.UpdateSettings(Flex(9, earliestM: 30), At(16, 31));
+        Assert.Equal(At(9, 30), h.Record(Day));
+        h.Engine.UpdateSettings(Flex(8), At(16, 32));
+        Assert.Equal(At(9, 18), h.Record(Day));
+    }
+
+    private static AppSettings FlexOff() => Flex() with { Flexible = Flex().Flexible with { EarliestStartEnabled = false } };
+
+    [Fact]
+    public void EarliestStartDisabled_FirstUnlockIsClockInAsIs()
+    {
+        var h = new Harness();
+        h.Engine.Start(At(7, 0), isLocked: true);   // 9시 기준으로 시작 → 복구 없음
+        h.Engine.UpdateSettings(FlexOff(), At(7, 1));
+        Assert.Empty(h.Requests);
+        h.Engine.NoteUnlocked(At(8, 10));
+        Assert.Equal(At(8, 10), h.Record(Day));
+        h.Engine.UpdateSettings(Flex(), At(10, 0));   // 다시 켜면 9시 기준으로 재계산
+        Assert.Equal(At(9, 0), h.Record(Day));
+    }
+
+    [Fact]
+    public void EarliestStartDisabled_LaunchRecoversFromMidnight()
+    {
+        var h = new Harness(FlexOff());
+        h.Engine.Start(At(7, 0));
+        var req = Assert.Single(h.Requests);
+        Assert.Equal(At(0, 0), req.EarliestStart);
+        h.Engine.FinishRecovery(req.Token, At(6, 45), At(7, 0));
+        Assert.Equal(At(6, 45), h.Record(Day));
+    }
+
+    [Fact]
     public void Rule1_OneRecordPerDay_NeverChanges()
     {
         var h = new Harness();

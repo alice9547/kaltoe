@@ -52,6 +52,8 @@ final class WidgetTextTests: XCTestCase {
         XCTAssertEqual(plain(s), ["$ whoami", "아직 출근 전인 사람", "# waiting for first unlock after 09:00..."])
         var custom = WorkSettings(); custom.earliestStart = TimeOfDay(8, 15)
         XCTAssertEqual(plain(s, custom).last, "# waiting for first unlock after 08:15...")
+        custom.earliestStartEnabled = false
+        XCTAssertEqual(plain(s, custom).last, "# waiting for first unlock...")
     }
 
     func testWaiting_fixed() {

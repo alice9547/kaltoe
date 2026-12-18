@@ -26,7 +26,7 @@ public partial class SettingsWindow : Window
             tb.TextChanged += (_, _) => OnChanged();
         foreach (var rb in new[] { RbFlexible, RbFixed, RbTerminal, RbBubble, RbMaltese, RbOrange, RbPhoto, RbPerHour, RbPerMinute })
             rb.Checked += (_, _) => OnChanged();
-        foreach (var cb in new[] { CbComprehensive, CbLunch, CbNotifyLunch, CbNotifyBeforeEnd, CbNotifyEnd })
+        foreach (var cb in new[] { CbComprehensive, CbEarliestOn, CbLunch, CbNotifyLunch, CbNotifyBeforeEnd, CbNotifyEnd })
         {
             cb.Checked += (_, _) => OnChanged();
             cb.Unchecked += (_, _) => OnChanged();
@@ -72,6 +72,7 @@ public partial class SettingsWindow : Window
             RbFlexible.IsChecked = s.Mode == WorkMode.Flexible;
             RbFixed.IsChecked = s.Mode == WorkMode.Fixed;
             TbEarliest.Text = TimeText.Format(s.Flexible.EarliestStart);
+            CbEarliestOn.IsChecked = s.Flexible.EarliestStartEnabled;
             TbHours.Text = (s.Flexible.WorkMinutes / 60).ToString();
             TbMinutes.Text = (s.Flexible.WorkMinutes % 60).ToString();
             TbFixedStart.Text = TimeText.Format(s.Fixed.Start);
@@ -130,6 +131,7 @@ public partial class SettingsWindow : Window
     {
         var flexible = RbFlexible.IsChecked == true;
         FlexiblePanel.IsEnabled = flexible;
+        TbEarliest.IsEnabled = CbEarliestOn.IsChecked == true;
         FixedPanel.IsEnabled = !flexible;
         LunchPanel.IsEnabled = CbLunch.IsChecked == true;
         UpdatePhotoPanel();
@@ -263,8 +265,9 @@ public partial class SettingsWindow : Window
 
         var flexible = RbFlexible.IsChecked == true;
         var lunchOn = CbLunch.IsChecked == true;
+        var earliestOn = CbEarliestOn.IsChecked == true;
 
-        if (!Time(TbEarliest, "출근 인정 시작", current.Flexible.EarliestStart, flexible, out var earliest)) return (null, error);
+        if (!Time(TbEarliest, "출근 인정 시작", current.Flexible.EarliestStart, flexible && earliestOn, out var earliest)) return (null, error);
         var minutes = current.Flexible.WorkMinutes;
         if (flexible)
         {
@@ -284,7 +287,7 @@ public partial class SettingsWindow : Window
         var settings = new AppSettings
         {
             Mode = flexible ? WorkMode.Flexible : WorkMode.Fixed,
-            Flexible = new FlexibleSettings { EarliestStart = earliest, WorkMinutes = minutes },
+            Flexible = new FlexibleSettings { EarliestStart = earliest, EarliestStartEnabled = earliestOn, WorkMinutes = minutes },
             Fixed = new FixedSettings { Start = fixedStart, End = fixedEnd },
             Lunch = new LunchSettings { Enabled = lunchOn, Start = lunchStart, End = lunchEnd },
             Notify = new NotifySettings

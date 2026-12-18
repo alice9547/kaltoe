@@ -146,7 +146,9 @@ enum WidgetText {
             if let target = s.target {
                 last = out("# 출근 \(clock(target)) 까지 \(remainingShort(s.remaining))", .comment)
             } else {
-                last = out("# waiting for first unlock after \(settings.earliestStart.string)...", .comment)
+                last = settings.earliestStartEnabled
+                    ? out("# waiting for first unlock after \(settings.earliestStart.string)...", .comment)
+                    : out("# waiting for first unlock...", .comment)
             }
             return [cmd("whoami"), out("아직 출근 전인 사람"), last]
         }

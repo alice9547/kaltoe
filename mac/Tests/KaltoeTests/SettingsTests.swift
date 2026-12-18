@@ -125,11 +125,21 @@ final class SettingsTests: XCTestCase {
         var s = store.settings
         s.mode = .fixed; s.fixedStart = TimeOfDay(10, 0); s.fixedEnd = TimeOfDay(19, 0)
         s.lunchEnabled = true; s.notifyEnd = false; s.workMinutes = 480; s.fontSize = 20
+        s.earliestStartEnabled = false
         XCTAssertEqual(store.update(s), [])
         XCTAssertEqual(store.settings, s)
         XCTAssertEqual(SettingsStore(defaults: defaults).settings, s)
         XCTAssertEqual(defaults.string(forKey: "settings.fixed.start"), "10:00")
         XCTAssertEqual(defaults.object(forKey: "settings.widget.fontSize") as? Int, 20)
+        XCTAssertEqual(defaults.object(forKey: "settings.flexible.earliestStartEnabled") as? Bool, false)
+    }
+
+    func testEarliestStartEnabled_defaultOn_effectiveIsMidnightWhenOff() {
+        var s = WorkSettings()
+        XCTAssertTrue(s.earliestStartEnabled)
+        XCTAssertEqual(s.effectiveEarliestStart, TimeOfDay(9, 0))
+        s.earliestStartEnabled = false
+        XCTAssertEqual(s.effectiveEarliestStart, TimeOfDay(0, 0))
     }
 
     func testUpdate_invalidIsNotSavedAndReturnsErrors() {
